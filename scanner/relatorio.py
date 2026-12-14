@@ -92,12 +92,18 @@ def resumo_midia(r):
 
 
 def humano(n):
+    """Tamanho legível em base DECIMAL com vírgula (pt-BR): é a unidade da etiqueta
+    do fabricante, da planilha da equipe e do cálculo de compra de discos — um HD
+    de 4 TB aparece como "4 TB", não "3.6 TB". Usar a mesma base em todo o painel
+    evita comparar "46.5 TB únicos" (binário) com "discos de 14 TB" (decimal)."""
     n = float(n or 0)
     for u in ("B", "KB", "MB", "GB", "TB", "PB"):
-        if n < 1024:
-            return (f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}")
-        n /= 1024
-    return f"{n:.1f} EB"
+        if n < 1000 or u == "PB":
+            if u == "B":
+                return f"{n:.0f} B"
+            txt = f"{n:.1f}".replace(".", ",")
+            return (txt[:-2] if txt.endswith(",0") else txt) + f" {u}"
+        n /= 1000
 
 
 def _num(n):
@@ -108,16 +114,40 @@ def _manifestos(manifest_dir: Path):
     return sorted(Path(manifest_dir).glob("manifesto_*.jsonl"))
 
 
-def _linhas(caminho: Path):
+def _linhas_brutas(caminho: Path):
+    """Todas as linhas JSON válidas do manifesto, na ordem do arquivo."""
     with open(caminho, encoding="utf-8", errors="replace") as f:
         for linha in f:
             linha = linha.strip()
             if not linha:
                 continue
             try:
-                yield json.loads(linha)
+                r = json.loads(linha)
             except Exception:
                 continue
+            if isinstance(r, dict):
+                yield r
+
+
+def _chave(r):
+    return str(r.get("caminho") or "").replace("\\", "/").strip("/")
+
+
+def _linhas(caminho: Path):
+    """Um registro por arquivo do disco: se o mesmo caminho aparece mais de uma vez
+    (varredura retomada, complementação que reanexou a linha), vale a ÚLTIMA.
+    Sem isso, uma retomada conta o arquivo duas vezes: infla totais, e o plano de
+    deduplicação passa a ver o arquivo como "cópia de si mesmo".
+    Duas passadas em streaming: memória ~ nº de caminhos, não o manifesto inteiro."""
+    ultima = {}
+    for i, r in enumerate(_linhas_brutas(caminho)):
+        k = _chave(r)
+        if k:
+            ultima[k] = i
+    for i, r in enumerate(_linhas_brutas(caminho)):
+        k = _chave(r)
+        if not k or ultima.get(k) == i:
+            yield r
 
 
 # Arquivos DESCARTÁVEIS: cache regenerável / lixo de sistema — NÃO são acervo e podem

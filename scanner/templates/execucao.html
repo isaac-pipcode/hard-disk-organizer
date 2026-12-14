@@ -7,8 +7,13 @@
      o sistema <b>re-confere o hash da cópia que fica</b>. Se o keeper não existir ou não bater, ele pula.</p>
 
   {% if not plano_existe %}
-  <div class="aviso a-rod">Gere primeiro o <b>plano de deduplicação</b> (Etapa 2 · Deduplicação). Ele é a base desta limpeza.</div>
+  <div class="aviso a-rod">Monte primeiro o <a href="/passo/dedup">plano de duplicatas</a>. Ele é a base desta limpeza.</div>
   {% else %}
+  {% if mudou %}
+  <div class="aviso a-err">O <a href="/passo/dedup">plano de duplicatas</a> foi montado antes de inventários novos ou refeitos
+    ({{ mudou[:4]|join(', ') }}{{ '…' if mudou|length > 4 }}). Atualize o plano antes de limpar.
+    A conferência de hash continua protegendo cada arquivo, mas o plano pode não refletir o acervo atual.</div>
+  {% endif %}
 
   {% if resultado %}
   <div class="aviso a-ok">✅ Movidos para a quarentena: <b>{{ resultado.movidos_para_quarentena }}</b> arquivo(s)

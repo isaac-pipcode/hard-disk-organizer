@@ -97,8 +97,8 @@ const FASES = {
 function humano(bytes){
   if(!bytes) return "0 B";
   const u=["B","KB","MB","GB","TB","PB"]; let i=0, n=bytes;
-  while(n>=1024 && i<u.length-1){ n/=1024; i++; }
-  return n.toFixed(1)+" "+u[i];
+  while(n>=1000 && i<u.length-1){ n/=1000; i++; }   // decimal, como a etiqueta do HD
+  return n.toFixed(1).replace(".",",")+" "+u[i];
 }
 function tempo(seg){
   seg=Math.max(0,Math.round(seg));

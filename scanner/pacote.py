@@ -2,7 +2,7 @@
 Pacote de envio: junta num único .zip tudo o que o gestor do acervo precisa para
 analisar os HDs varridos neste computador — sem banco, sem internet no momento da
 varredura. O .zip é levado pelo canal combinado (e-mail, Drive, pendrive) e entra
-do outro lado pela tela "Importar manifestos".
+do outro lado pela tela "Importar inventários".
 
 Conteúdo:
   manifestos/manifesto_<etiqueta>.jsonl   inventário (com metadados de mídia)
@@ -42,7 +42,7 @@ impressão digital SHA-256 de cada arquivo).
 
 Como usar (gestor do acervo):
   1. Abra o PRESERVA-SCAN.
-  2. Menu "Importar manifestos" -> escolha este arquivo .zip -> Importar.
+  2. Menu "Importar inventários" -> escolha este arquivo .zip -> Importar.
   3. Os HDs passam a aparecer no Acervo, no relatório e nas análises.
 
 Integridade: pacote.json traz o SHA-256 de cada arquivo deste pacote, para conferir

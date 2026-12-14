@@ -12,6 +12,7 @@ import os
 import sys
 import time
 import html
+import json
 import string
 import platform
 import shutil
@@ -23,7 +24,7 @@ from urllib.parse import quote
 from typing import List
 
 from fastapi import FastAPI, Form, File, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.requests import Request
 
@@ -33,6 +34,7 @@ import acervo    # tela inicial: o estado de cada HD (cartões), sem banco
 import pacote    # pacote de envio (.zip) para o gestor do acervo
 import nomes     # nomes dos arquivos de cada HD (manifesto, ficha, registros)
 import conteudo  # navegar no conteúdo de um HD pelo inventário (inclusive durante a varredura)
+import catalogo  # catálogo de obras: fichas + versões ligadas às pastas dos HDs
 from versao import VERSAO
 import scan       # a varredura roda no MESMO processo (essencial para o .exe empacotado)
 import relatorio  # gera o relatório local (dashboard + planilhas) a partir dos manifestos
@@ -117,13 +119,8 @@ def ferramentas_status():
 
 
 def _humano_tb(nbytes):
-    if not nbytes:
-        return ""
-    for u in ("B", "KB", "MB", "GB", "TB", "PB"):
-        if nbytes < 1024:
-            return f"{nbytes:.1f} {u}".replace(".0 ", " ")
-        nbytes /= 1024
-    return f"{nbytes:.1f} PB"
+    """Tamanho do volume na mesma base do resto do painel (decimal, como na etiqueta)."""
+    return relatorio.humano(nbytes) if nbytes else ""
 
 
 def _rotulo_volume_windows(letra):
@@ -337,11 +334,141 @@ def tela_conteudo(request: Request, etiqueta: str, pasta: str = "", busca: str =
         erro = None
     job = _job_para_acervo()
     varrendo = job if job and job["disco"] == etiqueta else None
+    try:
+        obras = catalogo.obras_da_pasta(MANIFEST_DIR, etiqueta, dados["pasta"]) if dados else []
+    except Exception:
+        obras = []
+    obras_aqui = [dict(o, versao_tipo=catalogo.TIPOS_VERSAO.get(t, t)) for o, t, _ex in obras]
     ctx = _ctx(ativo="acervo", etiqueta=etiqueta, d=dados, erro=erro, varrendo=varrendo, desde=desde,
+               obras_aqui=obras_aqui, obras_exatas=any(ex for _o, _t, ex in obras),
                tipos=conteudo.TIPOS, ficha=hardware.ler_ficha(MANIFEST_DIR, etiqueta),
                humano=acervo.humano)   # tamanhos como no Acervo (decimal: 4 TB = 4 TB)
     nome = "_conteudo_corpo.html" if parcial else "conteudo.html"
     return templates.TemplateResponse(request, nome, ctx, status_code=200 if dados or varrendo else 404)
+
+
+def _aquecer_indices():
+    """Lê os inventários em segundo plano ao abrir o painel: a primeira busca no
+    acervo inteiro não espera a leitura de todos os HDs (só lê arquivos locais)."""
+    try:
+        conteudo.mapa_copias(MANIFEST_DIR)
+    except Exception:
+        pass
+
+
+@app.on_event("startup")
+def _ao_iniciar():
+    threading.Thread(target=_aquecer_indices, daemon=True).start()
+
+
+# ---------------------------------------------------------------- busca no acervo inteiro
+@app.get("/buscar", response_class=HTMLResponse)
+def tela_buscar(request: Request, q: str = "", tipo: str = "", hd: str = "", pagina: int = 1, agrupar: int = 1):
+    """Procura um arquivo em TODOS os HDs inventariados (nome, pasta ou começo do
+    SHA-256) — sem ligar nenhum HD. Cada resultado leva à pasta no HD e mostra
+    onde mais o mesmo conteúdo existe."""
+    try:
+        r = conteudo.buscar(MANIFEST_DIR, q, tipo, hd, pagina, bool(agrupar))
+        erro = None
+    except Exception as e:
+        r, erro = None, f"Não foi possível buscar ({type(e).__name__}: {e})"
+    return templates.TemplateResponse(request, "buscar.html", _ctx(
+        ativo="buscar", r=r, q=q.strip(), tipo=tipo, tipos=conteudo.TIPOS, erro=erro, humano=acervo.humano))
+
+
+# ---------------------------------------------------------------- catálogo de obras
+def _discos_inventariados():
+    return sorted((a.name[len("manifesto_"):-len(".jsonl")] for a in MANIFEST_DIR.glob("manifesto_*.jsonl")),
+                  key=str.lower)
+
+
+def _ctx_obra(**extra):
+    base = dict(ativo="catalogo", tipos_obra=catalogo.TIPOS_OBRA, tipos_versao=catalogo.TIPOS_VERSAO,
+                discos=_discos_inventariados(), humano=acervo.humano, erro=None)
+    base.update(extra)
+    return _ctx(**base)
+
+
+@app.get("/catalogo", response_class=HTMLResponse)
+def tela_catalogo(request: Request, busca: str = "", tipo: str = "", ano: str = "", situacao: str = "",
+                  incompletas: int = 0):
+    try:
+        c, erro = catalogo.listar(MANIFEST_DIR, busca, tipo, ano, situacao, bool(incompletas)), None
+    except Exception as e:
+        c, erro = None, f"Não foi possível ler o catálogo ({type(e).__name__}: {e})"
+    return templates.TemplateResponse(request, "catalogo.html", _ctx_obra(
+        c=c, erro=erro, f={"busca": busca, "tipo": tipo, "ano": ano, "situacao": situacao,
+                           "incompletas": incompletas},
+        situacoes=catalogo.SITUACOES))
+
+
+@app.get("/catalogo/exportar.csv")
+def exportar_catalogo():
+    return Response(catalogo.exportar_csv(MANIFEST_DIR), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="catalogo_obras_dublin_core.csv"'})
+
+
+@app.get("/catalogo/nova", response_class=HTMLResponse)
+def nova_obra(request: Request, disco: str = "", pasta: str = ""):
+    """Ficha nova, já preenchida a partir da pasta (título, ano, tipo de versão)."""
+    obra = catalogo.sugerir(disco, pasta) if disco else {"titulo": "", "ano": "", "versoes": []}
+    existentes = sorted(catalogo.carregar(MANIFEST_DIR)["obras"], key=lambda o: o["titulo"].lower())
+    return templates.TemplateResponse(request, "obra_form.html", _ctx_obra(
+        obra=obra, novo=True, existentes=existentes if disco else [], origem={"disco": disco, "pasta": pasta}))
+
+
+async def _versoes_do_form(form):
+    tipos, discos, pastas = form.getlist("v_tipo"), form.getlist("v_disco"), form.getlist("v_pasta")
+    return [{"tipo": t, "disco": d, "pasta": p} for t, d, p in zip(tipos, discos, pastas)]
+
+
+@app.post("/catalogo/salvar", response_class=HTMLResponse)
+async def salvar_obra(request: Request):
+    form = await request.form()
+    oid = (form.get("id") or "").strip() or None
+    campos = {k: form.get(k) for k in catalogo.CAMPOS_TEXTO + ("ano",)}
+    versoes = await _versoes_do_form(form)
+    try:
+        obra = catalogo.gravar(MANIFEST_DIR, campos, versoes, oid)
+    except ValueError as e:
+        rascunho = dict(campos, id=oid, versoes=versoes)
+        return templates.TemplateResponse(request, "obra_form.html", _ctx_obra(
+            obra=rascunho, novo=not oid, existentes=[], origem={}, erro=str(e)), status_code=400)
+    return RedirectResponse(url=f"/catalogo/{obra['id']}?ok=1", status_code=303)
+
+
+@app.post("/catalogo/{oid}/adicionar")
+def adicionar_versao(oid: str, disco: str = Form(...), pasta: str = Form(""), tipo: str = Form("master")):
+    """Liga mais uma pasta (versão) a uma obra que já está no catálogo."""
+    obra = catalogo.obter(MANIFEST_DIR, oid)
+    if obra is None:
+        return PlainTextResponse("Obra não encontrada.", status_code=404)
+    versoes = obra.get("versoes", []) + [{"tipo": tipo, "disco": disco, "pasta": pasta}]
+    catalogo.gravar(MANIFEST_DIR, obra, versoes, oid)
+    return RedirectResponse(url=f"/catalogo/{oid}?ok=1", status_code=303)
+
+
+@app.get("/catalogo/{oid}/editar", response_class=HTMLResponse)
+def editar_obra(request: Request, oid: str):
+    obra = catalogo.obter(MANIFEST_DIR, oid)
+    if obra is None:
+        return PlainTextResponse("Obra não encontrada.", status_code=404)
+    return templates.TemplateResponse(request, "obra_form.html", _ctx_obra(obra=obra, novo=False, existentes=[], origem={}))
+
+
+@app.post("/catalogo/{oid}/excluir")
+def excluir_obra(oid: str):
+    catalogo.excluir(MANIFEST_DIR, oid)
+    return RedirectResponse(url="/catalogo?ok=excluida", status_code=303)
+
+
+@app.get("/catalogo/{oid}", response_class=HTMLResponse)
+def ver_obra(request: Request, oid: str, ok: int = 0):
+    obra = catalogo.obter(MANIFEST_DIR, oid)
+    if obra is None:
+        return PlainTextResponse("Obra não encontrada.", status_code=404)
+    r = catalogo.resumo_obra(MANIFEST_DIR, obra)
+    return templates.TemplateResponse(request, "obra.html", _ctx_obra(o=r, ok=ok, situacoes=catalogo.SITUACOES))
 
 
 # ---------------------------------------------------------------- HD não reconhecido
@@ -464,7 +591,7 @@ def tela_varrer(request: Request, etiqueta: str = "", completar: str = ""):
         ativo="varredura", discos=discos_disponiveis(),
         rodando=_rodando(), job_estado=JOB["estado"], job_disco=JOB["disco"],
         ferramentas=ferramentas_status(), etiqueta=etiqueta.strip(),
-        completar=bool(completar),
+        completar=bool(completar), conhecidas=_etiquetas_conhecidas(),
     ))
 
 
@@ -473,19 +600,24 @@ def passo_relatorio(request: Request):
     return templates.TemplateResponse(request, "relatorio.html", _ctx(ativo="relatorio"))
 
 
-@app.get("/passo/dedup", response_class=HTMLResponse)
-def passo_dedup(request: Request):
-    return templates.TemplateResponse(request, "dedup.html", _ctx(ativo="dedup", resumo=None, pasta=str(DEDUP_DIR)))
+def _resumo_salvo(arquivo):
+    try:
+        return json.loads(Path(arquivo).read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 
 @app.get("/passo/espelhamento", response_class=HTMLResponse)
 def passo_espelhamento(request: Request):
-    return templates.TemplateResponse(request, "espelhamento.html", _ctx(ativo="espelhamento", resumo=None, pasta=str(ESPELHO_DIR)))
+    # Reabrir a tela mostra o último plano já calculado (não some ao trocar de tela).
+    return templates.TemplateResponse(request, "espelhamento.html", _ctx(
+        ativo="espelhamento", resumo=_resumo_salvo(ESPELHO_DIR / "plano_espelhamento_resumo.json"), pasta=str(ESPELHO_DIR)))
 
 
 @app.get("/passo/consolidado", response_class=HTMLResponse)
 def passo_consolidado(request: Request):
-    return templates.TemplateResponse(request, "consolidado.html", _ctx(ativo="consolidado", resumo=None, pasta=str(CONSOLIDADO_DIR)))
+    return templates.TemplateResponse(request, "consolidado.html", _ctx(
+        ativo="consolidado", resumo=_resumo_salvo(CONSOLIDADO_DIR / "consolidado_resumo.json"), pasta=str(CONSOLIDADO_DIR)))
 
 
 def _salvar_env(url):
@@ -529,11 +661,23 @@ def config_salvar(request: Request, connection_string: str = Form("")):
     return RedirectResponse(url="/", status_code=303)
 
 
+def _confirmar_nome(request, disco, parecidas, campos):
+    """"HD_R" ou o já existente "HD R"? Cada grafia vira um HD separado nos
+    relatórios — e a varredura não retoma o inventário que já existe."""
+    return templates.TemplateResponse(request, "confirmar_nome.html", _ctx(
+        ativo="varredura", disco=disco, parecidas=parecidas, campos=campos))
+
+
 @app.post("/varrer")
-def varrer(disco: str = Form(...), raiz: str = Form(...), subpasta: str = Form(""), grupo: str = Form("")):
+def varrer(request: Request, disco: str = Form(...), raiz: str = Form(...), subpasta: str = Form(""),
+           grupo: str = Form(""), nome_confirmado: str = Form("")):
     caminho = os.path.join(raiz, subpasta) if subpasta.strip() else raiz
     if not disco.strip():
         return HTMLResponse("<p>Informe a etiqueta do disco. <a href='/varrer'>voltar</a></p>", status_code=400)
+    conhecidas = _etiquetas_conhecidas()
+    parecidas = [] if (nome_confirmado or disco.strip() in conhecidas) else nomes.parecidas(disco, conhecidas)
+    if parecidas:
+        return _confirmar_nome(request, disco.strip(), parecidas, {"raiz": raiz, "subpasta": subpasta, "grupo": grupo})
     if not os.path.isdir(caminho):
         return HTMLResponse(
             f"<p>Caminho nao encontrado ou inacessivel: <b>{caminho}</b>. "
@@ -679,16 +823,35 @@ def ver_relatorio():
 DEDUP_DIR = MANIFEST_DIR / "dedup"
 
 
+def _tela_dedup(request, disco="", motivo="", busca="", pagina=1, erro=None):
+    resumo = dedup.ler_resumo(DEDUP_DIR)
+    plano = mudou = None
+    if resumo:
+        try:
+            plano = dedup.ler_plano(DEDUP_DIR, disco, motivo, busca, pagina)
+            mudou = dedup.desatualizado(MANIFEST_DIR, resumo)
+        except Exception as e:
+            erro = erro or f"Não foi possível ler o plano ({type(e).__name__}: {e})"
+    return templates.TemplateResponse(request, "dedup.html", _ctx(
+        ativo="dedup", resumo=resumo, plano=plano, mudou=mudou, motivos=dedup.MOTIVOS,
+        pasta=str(DEDUP_DIR), erro=erro))
+
+
+@app.get("/passo/dedup", response_class=HTMLResponse)
+def passo_dedup(request: Request, disco: str = "", motivo: str = "", busca: str = "", pagina: int = 1):
+    """O plano de deduplicação NA TELA: resumo em linguagem simples, o que cada HD
+    perde e ganha, e cada conteúdo repetido com a cópia que fica e as que saem."""
+    return _tela_dedup(request, disco, motivo, busca, pagina)
+
+
 @app.post("/dedup", response_class=HTMLResponse)
 def gerar_dedup(request: Request):
     """Gera o plano de deduplicação (não apaga nada — só propõe)."""
     try:
-        resumo = dedup.planejar(MANIFEST_DIR, DEDUP_DIR)
+        dedup.planejar(MANIFEST_DIR, DEDUP_DIR)
     except Exception as e:
-        return templates.TemplateResponse(request, "dedup.html",
-            _ctx(ativo="dedup", resumo=None, pasta=str(DEDUP_DIR), erro=f"{type(e).__name__}: {e}"))
-    return templates.TemplateResponse(request, "dedup.html",
-        _ctx(ativo="dedup", resumo=resumo, pasta=str(DEDUP_DIR)))
+        return _tela_dedup(request, erro=f"{type(e).__name__}: {e}")
+    return RedirectResponse(url="/passo/dedup", status_code=303)
 
 
 ESPELHO_DIR = MANIFEST_DIR / "espelhamento"
@@ -748,7 +911,8 @@ def _ctx_exec(**extra):
     base = dict(ativo="execucao", plano_existe=_plano_dedup().exists(),
                 labels=_labels_do_plano(), drives=discos_disponiveis(),
                 pasta=str(EXEC_DIR), verif=None, montados_json="{}",
-                resultado=None, restaurado=None)
+                resultado=None, restaurado=None,
+                mudou=dedup.desatualizado(MANIFEST_DIR, dedup.ler_resumo(DEDUP_DIR)))
     base.update(extra)
     return _ctx(**base)
 

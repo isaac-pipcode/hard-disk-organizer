@@ -427,11 +427,12 @@ def iso(ts):
 
 
 def humano(n):
+    """Decimal (1 TB = 10^12 B), como a etiqueta do HD e o resto do painel."""
     for u in ["B", "KB", "MB", "GB", "TB"]:
-        if n < 1024:
-            return f"{n:.1f} {u}"
-        n /= 1024
-    return f"{n:.1f} PB"
+        if n < 1000:
+            return f"{n:.1f} {u}".replace(".", ",")
+        n /= 1000
+    return f"{n:.1f} PB".replace(".", ",")
 
 
 def inspecionar(raiz: Path, mbps=120):

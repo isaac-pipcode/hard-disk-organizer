@@ -1,34 +1,173 @@
 {% extends "base.html" %}
-{% block titulo %}Deduplicação — PRESERVA-SCAN{% endblock %}
+{% block titulo %}Duplicatas — PRESERVA-SCAN{% endblock %}
+{% block head_extra %}
+<style>
+  .passos{ display:flex; gap:.6rem; flex-wrap:wrap; margin:0 0 1.1rem; padding:0; list-style:none; counter-reset:p; }
+  .passos li{ flex:1 1 200px; background:var(--surface); border:1px solid var(--line); border-radius:12px;
+              padding:.7rem .9rem; font-size:.86rem; counter-increment:p; }
+  .passos li::before{ content:counter(p); display:inline-flex; width:1.4rem; height:1.4rem; border-radius:50%;
+              align-items:center; justify-content:center; background:var(--accent-soft); color:var(--accent-ink);
+              font-weight:800; font-size:.78rem; margin-right:.4rem; }
+  .passos li.atual{ border-color:var(--accent); }
+  .passos b{ display:inline; }
+  .frase{ font-size:1rem; line-height:1.65; }
+  .frase b{ white-space:nowrap; }
+  .barra2{ display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--surface2); min-width:90px; }
+  .barra2 .fica{ background:var(--accent); } .barra2 .sai{ background:#d08a2c; }
+  td.num, th.num{ text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .filtros{ display:flex; flex-wrap:wrap; gap:.5rem; align-items:end; margin:0 0 1rem; }
+  .filtros > *{ flex:1 1 160px; } .filtros .btn{ flex:0 0 auto; }
+  .grupo-d{ background:var(--surface); border:1px solid var(--line); border-radius:12px; margin:0 0 .7rem; overflow:hidden; }
+  .grupo-d header{ display:flex; gap:.6rem; align-items:baseline; flex-wrap:wrap; padding:.6rem .9rem;
+                   background:var(--surface2); border-bottom:1px solid var(--line); }
+  .grupo-d header .nome{ font-weight:700; word-break:break-all; flex:1 1 260px; }
+  .grupo-d header .lib{ font-size:.82rem; color:var(--muted); white-space:nowrap; }
+  .copia{ display:grid; grid-template-columns:5.2rem auto 1fr; gap:.55rem; align-items:center;
+          padding:.4rem .9rem; font-size:.86rem; border-top:1px solid var(--line); }
+  .copia:first-of-type{ border-top:0; }
+  .copia .acao{ font-weight:750; font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; }
+  .copia.fica .acao{ color:var(--ok); } .copia.sai .acao{ color:#b26a12; }
+  .copia .cam{ word-break:break-all; } .copia .cam a{ color:inherit; text-decoration:none; }
+  .copia .cam a:hover{ text-decoration:underline; }
+  .copia .mot{ display:block; color:var(--muted); font-size:.76rem; }
+  .chip{ display:inline-block; font-size:.74rem; font-weight:700; padding:.05rem .5rem; border-radius:6px;
+         border:1.5px solid var(--ink); background:var(--surface); white-space:nowrap; text-decoration:none; color:var(--ink); }
+  .selo-risco{ font-size:.72rem; font-weight:700; color:var(--err); background:var(--err-soft); padding:.05rem .5rem; border-radius:999px; }
+  .pag{ display:flex; gap:.4rem; align-items:center; justify-content:center; margin:1rem 0; font-size:.9rem; }
+  .pag a, .pag span{ padding:.35rem .7rem; border-radius:8px; border:1px solid var(--line); text-decoration:none; }
+  .pag span.atual{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  .motivos a{ text-decoration:none; }
+  @media (max-width:640px){ .copia{ grid-template-columns:4.4rem 1fr; } .copia .cam{ grid-column:1 / -1; } }
+</style>
+{% endblock %}
+{% macro mil(n) %}{{ '{:,}'.format(n or 0).replace(',', '.') }}{% endmacro %}
+{% macro link_conteudo(disco, pasta) %}/conteudo/{{ disco|urlencode }}{% if pasta %}?pasta={{ pasta|urlencode }}{% endif %}{% endmacro %}
+{% macro url(p) %}/passo/dedup?pagina={{ p }}{% if plano.disco %}&disco={{ plano.disco|urlencode }}{% endif %}{% if plano.motivo %}&motivo={{ plano.motivo }}{% endif %}{% if plano.busca %}&busca={{ plano.busca|urlencode }}{% endif %}#grupos{% endmacro %}
 {% block conteudo %}
-  <h1>Deduplicação</h1>
-  <p class="lede">Propõe o que remover para liberar espaço mantendo <b>2 cópias em 2 discos</b> de cada
-     conteúdo. <b>Não apaga nada</b> — gera planilhas para a equipe revisar e executar.</p>
+  <h1>Duplicatas</h1>
+  <p class="lede">O que pode sair dos HDs sem perder nada: de cada conteúdo ficam <b>2 cópias em 2 HDs diferentes</b>,
+     o resto é repetição. Esta tela <b>não apaga nada</b> — é o plano para revisar.</p>
 
+  {% if erro %}<div class="aviso a-err">{{ erro }}</div>{% endif %}
+
+  {% if not resumo %}
   <div class="card">
-    <form action="/dedup" method="post"><button class="btn">🧹 {{ 'Atualizar' if resumo else 'Gerar' }} plano de deduplicação</button></form>
-    <p class="ajuda" style="margin-top:.7rem">Lê os manifestos já varridos — não precisa varrer de novo. Quanto mais discos juntos, melhor o resultado.</p>
+    <p style="margin-top:0">Ainda não há plano. Ele é montado a partir dos inventários já lidos — não precisa ligar nenhum HD.</p>
+    <form action="/dedup" method="post"><button class="btn">Montar o plano de duplicatas</button></form>
+    <p class="ajuda" style="margin-top:.7rem">Quanto mais HDs inventariados, melhor: uma cópia só é reconhecida como repetida se o outro HD também tiver sido lido.</p>
   </div>
-
-  {% if resumo %}
-  <div class="cards-num">
-    <div class="kpi"><div class="n">{{ resumo.espaco_recuperavel_humano }}</div><small>espaço recuperável · {{ '{:,}'.format(resumo.arquivos_removiveis).replace(',','.') }} arquivos</small></div>
-    <div class="kpi"><div class="n">{{ '{:,}'.format(resumo.grupos_com_duplicata).replace(',','.') }}</div><small>grupos de conteúdo duplicado</small></div>
-    <div class="kpi"><div class="n">{{ '{:,}'.format(resumo.conteudos_unicos).replace(',','.') }}</div><small>conteúdos únicos</small></div>
-  </div>
-  {% if resumo.risco_1_disco.grupos %}
-  <div class="aviso a-err" style="margin-top:1.1rem">⚠️ <b>{{ resumo.risco_1_disco.grupos }}</b> conteúdo(s) duplicado(s) existem só em <b>1 disco</b>
-    ({{ resumo.risco_1_disco.volume_humano }}). Mantidos e marcados para <b>espelhamento</b> — aqui liberar espaço deixaria o arquivo sem redundância.</div>
   {% else %}
-  <div class="aviso a-ok" style="margin-top:1.1rem">✅ Todos os conteúdos duplicados já estão em 2+ discos.</div>
-  {% endif %}
-  <div class="card">
-    <b>Arquivos gerados</b> (ao lado dos manifestos):<br><code>{{ pasta }}</code>
-    <ul class="muted" style="margin:.5rem 0 0">
-      <li><b>plano_dedup.csv</b> — cada arquivo que pode sair, com o motivo e qual cópia fica.</li>
-      <li><b>plano_dedup_manter.csv</b> — as cópias que ficam (conferência).</li>
-    </ul>
-    <p class="ajuda" style="margin-top:.7rem">Revise o <code>plano_dedup.csv</code> antes de remover qualquer coisa — a remoção é um passo manual e conferido.</p>
+
+  {% if mudou %}
+  <div class="aviso a-rod">Há inventários novos ou refeitos desde que este plano foi montado
+    ({{ mudou|length }} arquivo{{ 's' if mudou|length > 1 }}: {{ mudou[:4]|join(', ') }}{{ '…' if mudou|length > 4 }}).
+    <form action="/dedup" method="post" style="display:inline"><button class="btn sec" style="padding:.3rem .8rem;font-size:.85rem;margin-left:.4rem">Atualizar o plano</button></form>
   </div>
+  {% endif %}
+
+  <div class="card frase">
+    Os <b>{{ resumo.por_disco|length }} HDs</b> inventariados guardam <b>{{ humano(resumo.bytes_no_acervo) }}</b>.
+    {% if resumo.arquivos_removiveis %}
+    Desse total, <b>{{ resumo.espaco_recuperavel_humano }}</b> ({{ mil(resumo.arquivos_removiveis) }} arquivos) são cópias além do necessário
+    e podem sair: de cada uma continua existindo a cópia marcada como <b style="color:var(--ok)">fica</b>.
+    {% else %}
+    Não há cópias além do necessário — nada a liberar.
+    {% endif %}
+    {% if resumo.risco_1_disco.grupos %}
+    <br><span style="color:var(--err)">Atenção:</span> {{ mil(resumo.risco_1_disco.grupos) }} conteúdos repetidos só existem em <b>1 HD</b>
+    ({{ resumo.risco_1_disco.volume_humano }}). Eles continuam guardados, mas precisam de uma cópia de segurança antes de qualquer limpeza.
+    {% endif %}
+    <div class="muted" style="font-size:.8rem;margin-top:.5rem">Plano montado em {{ resumo.gerado_em|data_curta }} ·
+      <form action="/dedup" method="post" style="display:inline"><button class="btn ghost" style="padding:.15rem .6rem;font-size:.78rem">Montar de novo</button></form></div>
+  </div>
+
+  <ol class="passos">
+    <li class="atual"><b>Revisar</b> o plano abaixo: o que fica e o que sai de cada HD.</li>
+    <li><b>Fazer as cópias de segurança</b> do que está em 1 HD só — <a href="/passo/espelhamento">Cópias de segurança</a>.</li>
+    <li><b>Executar a limpeza</b>: os arquivos vão para uma quarentena conferida e podem voltar — <a href="/passo/execucao">Executar limpeza</a>.</li>
+  </ol>
+
+  <h2>O que muda em cada HD</h2>
+  <div class="card pad0" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>HD</th><th class="num">Hoje</th><th class="num">Sai</th><th class="num">Depois</th><th style="width:28%"></th><th class="num">Só neste HD</th></tr></thead>
+      <tbody>
+      {% set maior = (resumo.por_disco.values()|map(attribute='bytes')|max) or 1 %}
+      {% for hd, d in resumo.por_disco.items() %}
+        <tr>
+          <td><a class="chip" href="{{ link_conteudo(hd, '') }}" title="Ver o conteúdo do HD">{{ hd }}</a></td>
+          <td class="num">{{ d.humano }}</td>
+          <td class="num">{% if d.removiveis %}<a href="/passo/dedup?disco={{ hd|urlencode }}#grupos" title="Ver o que sai deste HD">{{ d.removiveis_humano }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td class="num">{{ d.depois_humano }}</td>
+          <td><div class="barra2" style="width:{{ [4, (100 * d.bytes / maior)|round]|max }}%" title="azul: fica · laranja: sai">
+                <div class="fica" style="flex:{{ d.bytes_depois }}"></div><div class="sai" style="flex:{{ d.bytes_removiveis }}"></div></div></td>
+          <td class="num">{% if d.risco_bytes %}<span style="color:var(--err)">{{ humano(d.risco_bytes) }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="ajuda">“Só neste HD”: conteúdo repetido dentro do próprio HD que não existe em nenhum outro — mantido, aguardando cópia de segurança.</p>
+
+  {% if plano %}
+  <h2 id="grupos">Cada conteúdo repetido</h2>
+  <p class="motivos" style="margin:.1rem 0 .8rem">
+    {% for chave, m in resumo.por_motivo.items() %}
+      <a class="fbadge{{ ' ok' if plano.motivo == chave }}" href="/passo/dedup?motivo={{ chave }}#grupos">{{ motivos.get(chave, chave) }} · {{ m.humano }}</a>
+    {% endfor %}
+  </p>
+  <form class="filtros" method="get" action="/passo/dedup">
+    <div><label for="f-disco" class="ajuda">HD de onde sai</label>
+      <select id="f-disco" name="disco"><option value="">Todos os HDs</option>
+        {% for hd in plano.discos %}<option {{ 'selected' if hd == plano.disco }}>{{ hd }}</option>{% endfor %}</select></div>
+    <div><label for="f-motivo" class="ajuda">Motivo</label>
+      <select id="f-motivo" name="motivo"><option value="">Todos</option>
+        {% for k, v in motivos.items() %}<option value="{{ k }}" {{ 'selected' if k == plano.motivo }}>{{ v }}</option>{% endfor %}</select></div>
+    <div style="flex-grow:2"><label for="f-busca" class="ajuda">Nome ou pasta</label>
+      <input id="f-busca" name="busca" value="{{ plano.busca }}" placeholder="ex.: montagem, .mov, 2019"></div>
+    <button class="btn">Filtrar</button>
+    {% if plano.disco or plano.motivo or plano.busca %}<a class="btn ghost" href="/passo/dedup#grupos">Limpar</a>{% endif %}
+  </form>
+  <p class="muted" style="font-size:.86rem">{{ mil(plano.encontrados) }} conteúdo{{ 's' if plano.encontrados != 1 }} · libera {{ humano(plano.bytes_filtrados) }}
+     · do que libera mais para o que libera menos.</p>
+
+  {% for g in plano.grupos %}
+  <article class="grupo-d">
+    <header>
+      <span class="nome">{{ g.nome }}</span>
+      {% if g.risco %}<span class="selo-risco" title="Só existe em 1 HD: precisa de cópia de segurança">só em 1 HD</span>{% endif %}
+      <span class="lib">{{ humano(g.tamanho) }} × {{ g.sai|length }} cópia{{ 's' if g.sai|length > 1 }} a mais = libera <b>{{ humano(g.libera) }}</b></span>
+    </header>
+    {% for c in g.fica %}
+    <div class="copia fica"><span class="acao">✓ Fica</span><a class="chip" href="{{ link_conteudo(c.disco, '') }}">{{ c.disco }}</a>
+      <span class="cam"><a href="{{ link_conteudo(c.disco, c.pasta) }}" title="Abrir a pasta">{{ c.caminho }}</a></span></div>
+    {% endfor %}
+    {% for c in g.sai %}
+    <div class="copia sai"><span class="acao">✕ Sai</span><a class="chip" href="{{ link_conteudo(c.disco, '') }}">{{ c.disco }}</a>
+      <span class="cam"><a href="{{ link_conteudo(c.disco, c.pasta) }}" title="Abrir a pasta">{{ c.caminho }}</a><span class="mot">{{ c.motivo }}</span></span></div>
+    {% endfor %}
+  </article>
+  {% else %}
+  <p class="muted">Nenhum conteúdo com esses filtros.</p>
+  {% endfor %}
+
+  {% if plano.paginas > 1 %}
+  <nav class="pag" aria-label="Páginas">
+    {% if plano.pagina > 1 %}<a href="{{ url(plano.pagina - 1) }}">‹ anterior</a>{% endif %}
+    <span class="atual">{{ plano.pagina }} de {{ plano.paginas }}</span>
+    {% if plano.pagina < plano.paginas %}<a href="{{ url(plano.pagina + 1) }}">próxima ›</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% endif %}
+
+  <details class="card avancado">
+    <summary>Planilhas do plano (para conferir fora do programa)</summary>
+    <p style="margin:.6rem 0 0">Na pasta <code>{{ pasta }}</code>:</p>
+    <ul class="muted" style="margin:.4rem 0 0">
+      <li><b>plano_dedup.csv</b> — cada arquivo que pode sair, com o motivo e qual cópia fica.</li>
+      <li><b>plano_dedup_manter.csv</b> — as cópias que ficam.</li>
+      <li><b>plano_dedup_resumo.json</b> — os números desta tela.</li>
+    </ul>
+  </details>
   {% endif %}
 {% endblock %}

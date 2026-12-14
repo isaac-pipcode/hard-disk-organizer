@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block titulo %}{{ (q ~ ' · ') if q }}Buscar — PRESERVA-SCAN{% endblock %}
+{% block head_extra %}
+<style>
+  .res{ background:var(--surface); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .res .it{ display:grid; grid-template-columns:auto 1fr auto; gap:.3rem .8rem; align-items:start; padding:.6rem .9rem;
+            border-top:1px solid var(--line); }
+  .res .it:first-child{ border-top:0; }
+  .res .nm{ font-weight:650; word-break:break-word; }
+  .res .nm a{ color:inherit; text-decoration:none; } .res .nm a:hover{ text-decoration:underline; }
+  .res .onde{ display:block; font-size:.78rem; color:var(--muted); word-break:break-all; margin-top:.15rem; }
+  .res .onde a{ color:inherit; } .res .onde a.c{ text-decoration:none; }
+  .res .qtd{ font-weight:800; font-size:.8rem; color:var(--accent-ink); background:var(--accent-soft); border-radius:6px;
+             padding:.05rem .45rem; min-width:2.2rem; text-align:center; }
+  .res .lado{ text-align:right; font-size:.82rem; white-space:nowrap; color:var(--muted); }
+  .chip{ display:inline-block; font-size:.74rem; font-weight:700; padding:.05rem .5rem; border-radius:6px;
+         border:1.5px solid var(--ink); background:var(--surface); white-space:nowrap; text-decoration:none; color:var(--ink); }
+  .copias{ display:block; font-size:.74rem; color:var(--muted); margin-top:.15rem; }
+  .c{ display:inline-block; border:1px solid var(--line); border-radius:5px; padding:0 .35rem; margin-right:.2rem;
+              font-weight:700; color:var(--ink); background:var(--surface2); }
+  .so1{ color:var(--warn); background:var(--warn-soft); border-color:transparent; }
+  .hds{ display:flex; flex-wrap:wrap; gap:.35rem; margin:0 0 1rem; }
+  .hds a{ text-decoration:none; font-size:.8rem; padding:.2rem .6rem; border-radius:999px; border:1px solid var(--line);
+          background:var(--surface); color:var(--ink); }
+  .hds a[aria-current="true"]{ background:var(--accent); color:#fff; border-color:var(--accent); }
+  .pag{ display:flex; gap:.6rem; justify-content:center; align-items:center; margin:1rem 0; font-size:.9rem; }
+  .dicas{ color:var(--muted); font-size:.9rem; } .dicas li{ margin:.25rem 0; }
+  .seg a{ min-height:40px; padding:0 .8rem; display:flex; align-items:center; border-radius:9px; color:var(--muted);
+          font-size:.88rem; font-weight:650; text-decoration:none; }
+  .seg a[aria-current="true"]{ background:var(--surface); color:var(--ink); box-shadow:0 1px 2px rgba(0,0,0,.14); }
+  @media (max-width:600px){ .res .it{ grid-template-columns:1fr; } .res .lado{ text-align:left; } }
+</style>
+{% endblock %}
+{% macro mil(n) %}{{ '{:,}'.format(n or 0).replace(',', '.') }}{% endmacro %}
+{% block conteudo %}
+  <h1>Buscar arquivo</h1>
+  <p class="lede">Procura em <b>todos os HDs inventariados</b> ao mesmo tempo, pelo inventário — nenhum HD precisa estar ligado.</p>
+
+  <form class="barra-ferr" method="get" action="/buscar" role="search">
+    <label class="busca"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="search" name="q" value="{{ q }}" placeholder="Nome do arquivo, da pasta ou da obra" aria-label="Buscar" autofocus></label>
+    <input type="hidden" name="tipo" value="{{ tipo }}">
+    <button class="btn" style="padding:.55rem 1rem">Buscar</button>
+  </form>
+
+  {% if erro %}<div class="aviso a-err">{{ erro }}</div>{% endif %}
+
+  {% if not r %}
+  <div class="card">
+    <b>Dicas</b>
+    <ul class="dicas">
+      <li>Várias palavras: acha o que tem <b>todas</b> — <code>pitching 2025</code>.</li>
+      <li>Acentos, maiúsculas, <code>_</code> e <code>-</code> não importam — <code>mar aberto</code> acha <code>Mar_Aberto-FINAL.mov</code>.</li>
+      <li>Pelo começo do código de conferência (SHA-256) acha <b>todas as cópias</b> do mesmo conteúdo, em qualquer HD.</li>
+      <li>Atalho: tecla <kbd>/</kbd> em qualquer tela.</li>
+    </ul>
+  </div>
+  {% else %}
+  {% set base = {'q': r.busca, 'hd': r.hd, 'agrupar': 1 if r.agrupar else 0} %}
+  <nav class="seg" aria-label="Tipo de arquivo" style="margin-bottom:.8rem;display:inline-flex">
+    <a href="/buscar?{{ base | urlencode }}" aria-current="{{ 'true' if not r.tipo else 'false' }}">Todos</a>
+    {% for k, rot in tipos.items() %}<a href="/buscar?{{ dict(base, tipo=k) | urlencode }}" aria-current="{{ 'true' if r.tipo == k else 'false' }}">{{ rot }}</a>{% endfor %}
+  </nav>
+
+  <p style="margin:.2rem 0 .6rem">
+    {% if r.agrupar %}<b>{{ mil(r.resultados) }}</b> conteúdo{{ 's' if r.resultados != 1 }} diferente{{ 's' if r.resultados != 1 }}
+      <span class="muted">({{ mil(r.encontrados) }} arquivo{{ 's' if r.encontrados != 1 }} contando as cópias · {{ humano(r.bytes) or '0 B' }} · em {{ r.por_hd|length }} HD{{ 's' if r.por_hd|length != 1 }})</span>
+      · <a href="/buscar?{{ {'q': r.busca, 'tipo': r.tipo, 'hd': r.hd, 'agrupar': 0} | urlencode }}">mostrar cada cópia separada</a>
+    {% else %}<b>{{ mil(r.encontrados) }}</b> arquivo{{ 's' if r.encontrados != 1 }} · {{ humano(r.bytes) or '0 B' }}
+      <span class="muted">— em {{ r.por_hd|length }} HD{{ 's' if r.por_hd|length != 1 }}</span>
+      · <a href="/buscar?{{ {'q': r.busca, 'tipo': r.tipo, 'hd': r.hd} | urlencode }}">juntar cópias idênticas</a>
+    {% endif %}
+    <span class="muted">· {{ mil(r.total_acervo) }} arquivos no acervo</span></p>
+  {% if r.por_hd|length > 1 %}
+  <div class="hds" aria-label="Filtrar por HD">
+    <a href="/buscar?{{ {'q': r.busca, 'tipo': r.tipo} | urlencode }}" aria-current="{{ 'true' if not r.hd else 'false' }}">Todos os HDs</a>
+    {% for hd, n in r.por_hd %}<a href="/buscar?{{ {'q': r.busca, 'tipo': r.tipo, 'hd': hd} | urlencode }}" aria-current="{{ 'true' if r.hd == hd else 'false' }}">{{ hd }} · {{ mil(n) }}</a>{% endfor %}
+  </div>
+  {% endif %}
+
+  {% if r.itens %}
+  <div class="res">
+    {% for i in r.itens %}{% set a = i.a %}
+    <div class="it">
+      {% if r.agrupar %}
+      <span class="qtd" title="{{ i.locais|length }} lugar(es) nesta busca">{{ i.locais|length }}×</span>
+      <div>
+        <span class="nm">{{ a.nome }}</span>
+        {% for l in i.locais[:6] %}
+        <span class="onde"><a class="c" href="/conteudo/{{ l.hd | urlencode }}" title="Abrir o HD">{{ l.hd }}</a>
+          <a href="/conteudo/{{ l.hd | urlencode }}?{{ {'pasta': l.pasta} | urlencode }}" title="Abrir a pasta">{{ l.pasta or '(raiz do HD)' }}</a></span>
+        {% endfor %}
+        {% if i.locais|length > 6 %}<span class="onde">… e mais {{ i.locais|length - 6 }} — <a href="/buscar?q={{ a.sha256[:16] }}&agrupar=0">ver todas</a></span>{% endif %}
+        {% if i.fora %}<span class="copias">também em {% for o in i.fora %}<span class="c">{{ o }}</span>{% endfor %} (outro nome ou pasta) · <a href="/buscar?q={{ a.sha256[:16] }}&agrupar=0">ver todas as cópias</a></span>
+        {% elif a.sha256 and i.locais|map(attribute='hd')|unique|list|length == 1 %}<span class="copias"><span class="c so1">só em 1 HD</span></span>{% endif %}
+      </div>
+      {% else %}
+      <a class="chip" href="/conteudo/{{ i.hd | urlencode }}" title="Abrir o HD">{{ i.hd }}</a>
+      <div>
+        <span class="nm"><a href="/conteudo/{{ i.hd | urlencode }}?{{ {'pasta': a.pasta} | urlencode }}" title="Abrir a pasta">{{ a.nome }}</a></span>
+        <span class="onde">{{ a.pasta or '(raiz do HD)' }}</span>
+        {% if i.copias %}<span class="copias">{% if i.copias.outros %}também em {% for o in i.copias.outros %}<span class="c">{{ o }}</span>{% endfor %}{% else %}<span class="c so1">só neste HD</span>{% endif %}{% if i.copias.aqui %} +{{ i.copias.aqui }} cópia{{ 's' if i.copias.aqui > 1 }} no mesmo HD{% endif %}
+          · <a href="/buscar?q={{ a.sha256[:16] }}&agrupar=0">ver todas</a></span>
+        {% elif a.sha256 %}<span class="copias"><span class="c so1">cópia única</span></span>{% endif %}
+      </div>
+      {% endif %}
+      <div class="lado">{{ humano(a.bytes) or '0 B' }}<br>{{ [a.duracao, a.resolucao] | select | join(' · ') or (a.formato or ('.' ~ a.ext if a.ext else '')) }}</div>
+    </div>
+    {% endfor %}
+  </div>
+  {% if r.paginas > 1 %}
+  {% set bq = {'q': r.busca, 'tipo': r.tipo, 'hd': r.hd, 'agrupar': 1 if r.agrupar else 0} %}
+  <nav class="pag" aria-label="Páginas">
+    {% if r.pagina > 1 %}<a href="/buscar?{{ dict(bq, pagina=r.pagina - 1) | urlencode }}">← Anteriores</a>{% endif %}
+    <span>Página {{ r.pagina }} de {{ r.paginas }}</span>
+    {% if r.pagina < r.paginas %}<a href="/buscar?{{ dict(bq, pagina=r.pagina + 1) | urlencode }}">Próximos →</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}
+  <div class="card" style="text-align:center;color:var(--muted)">Nada encontrado para “{{ r.busca }}”. Tente menos palavras ou parte do nome.</div>
+  {% endif %}
+  {% endif %}
+{% endblock %}
