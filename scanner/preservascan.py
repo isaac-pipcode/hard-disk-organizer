@@ -105,6 +105,12 @@ def main():
     if base not in sys.path:
         sys.path.insert(0, base)
 
+    import atualizacao
+    # Este é o .exe NOVO, iniciado só para trocar o antigo? Faz a troca e sai.
+    if len(sys.argv) >= 4 and sys.argv[1] == atualizacao.ARG_INSTALAR:
+        atualizacao.instalar(sys.argv[2], sys.argv[3])
+        return
+
     # Carrega DATABASE_URL (e afins) de um arquivo .env ao lado do programa, se
     # existir — assim o operador conecta o Supabase colando a string num arquivo,
     # sem mexer em variável de ambiente do Windows. Precisa rodar ANTES de importar
@@ -121,6 +127,17 @@ def main():
             print(f"  Configuração carregada de: {env_path.name}")
     except Exception:
         pass
+
+    # Atualização baixada da última vez? Troca agora, antes de abrir o painel
+    # (nenhuma varredura está rodando neste momento). Leva poucos segundos.
+    if atualizacao.empacotado() and atualizacao.automatica():
+        try:
+            if atualizacao.aplicar():
+                print("  Atualizando o PRESERVA-SCAN — o programa abre de novo em instantes...", flush=True)
+                return
+        except Exception as e:
+            print(f"  Atualização não aplicada ({type(e).__name__}); seguindo com a versão atual.")
+    atualizacao.arrumar_depois_de_atualizar()
 
     import uvicorn
     import panel

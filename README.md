@@ -46,6 +46,25 @@ pasta **`manifestos/`** criada **ao lado do `.exe`**.
 GitHub Actions (não é versionado no repositório). Veja
 [`packaging/README.md`](packaging/README.md) para baixá-lo ou gerar uma nova versão.
 
+## Atualização automática (a partir da v0.8.7)
+
+O `PreservaScan.exe` se atualiza sozinho. Ao abrir, consulta em segundo plano a última
+Release pública deste repositório; se houver versão mais nova, baixa o `.exe` para
+`PreservaScan.novo.exe` (ao lado do programa) e confere o **SHA-256 publicado pelo
+GitHub** — arquivo que não confere é apagado. Na **próxima abertura** (ou no botão
+*Atualizar agora*, que não funciona durante uma varredura), o programa antigo inicia o
+novo e fecha; o novo espera o antigo terminar, copia a si mesmo por cima do
+`PreservaScan.exe` e abre o programa atualizado. Se a troca falhar, abre a versão que
+já estava; depois de 3 falhas a versão baixada é descartada. Inventários, fichas e
+catálogo não são tocados.
+
+- Tela **Configuração › Atualizações**: versão em uso, progresso, novidades da versão,
+  *Verificar agora* e liga/desliga.
+- Desligar também com `PRESERVASCAN_ATUALIZAR=0` no `.env`.
+- O programa precisa estar numa pasta onde o usuário grava (Documentos, Área de Trabalho).
+- Registro em `atualizacao.log`, ao lado do programa.
+- Versões até a v0.8.6 não têm o atualizador: é preciso baixar a v0.8.7 uma última vez.
+
 ## Tela inicial: o Acervo
 
 Ao abrir o programa, a primeira tela é o **Acervo**: um cartão por HD, montado só

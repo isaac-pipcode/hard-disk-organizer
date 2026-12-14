@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block titulo %}Atualizações — PRESERVA-SCAN{% endblock %}
+{% block conteudo %}
+  {% set a = atualizacao %}
+  <h1>Atualizações</h1>
+  <p class="lede">O programa se atualiza sozinho: ao abrir, procura uma versão nova, baixa em segundo plano e confere
+     o arquivo. A troca acontece na <b>próxima vez que o programa abrir</b> — nunca durante uma varredura.
+     Inventários, fichas e catálogo não são tocados.</p>
+
+  {% if msg %}<div class="aviso a-rod">{{ msg }}</div>{% endif %}
+
+  <div class="card">
+    <p style="margin-top:0">Versão em uso: <b>{{ versao }}</b></p>
+    {% if not empacotado %}
+      <p class="muted">Rodando a partir do código-fonte: a atualização automática só vale para o <code>PreservaScan.exe</code>.</p>
+    {% elif a.situacao == 'pronta' %}
+      <div class="aviso a-ok"><b>Versão {{ a.versao_nova }} baixada e conferida.</b> Ela entra quando o programa abrir de novo.</div>
+      {% if rodando %}
+        <p class="muted">Há uma varredura em andamento — atualize depois que ela terminar.</p>
+      {% else %}
+      <form method="post" action="/atualizacao/agora">
+        <button class="btn">Atualizar agora</button>
+        <span class="ajuda" style="display:inline;margin-left:.6rem">o programa fecha e abre de novo sozinho, em segundos</span>
+      </form>
+      {% endif %}
+    {% elif a.situacao == 'baixando' %}
+      <p>Baixando a versão <b>{{ a.versao_nova }}</b>… {% if a.total %}{{ (100 * a.baixado / a.total)|round|int }}% de {{ humano(a.total) }}{% endif %}</p>
+      <p class="ajuda">Pode continuar usando o programa normalmente.</p>
+    {% elif a.situacao == 'verificando' %}
+      <p>Procurando versão nova…</p>
+    {% elif a.situacao == 'em_dia' %}
+      <p class="aviso a-ok" style="margin:0 0 .8rem">Esta é a versão mais recente.</p>
+    {% elif a.situacao == 'offline' %}
+      <p class="muted">Não foi possível consultar agora (sem internet?). O programa tenta de novo na próxima abertura.</p>
+    {% elif a.situacao == 'erro' %}
+      <div class="aviso a-err">A atualização não foi concluída: {{ a.erro }}</div>
+    {% elif a.situacao == 'desligada' %}
+      <p class="muted">A atualização automática está desligada.</p>
+    {% endif %}
+
+    {% if empacotado %}
+    <div class="btn-row">
+      <form method="post" action="/atualizacao/verificar"><button class="btn ghost">Verificar agora</button></form>
+      <form method="post" action="/atualizacao/automatica">
+        {% if automatica %}<button class="btn ghost">Desligar a atualização automática</button>
+        {% else %}<input type="hidden" name="ligada" value="1"><button class="btn sec">Ligar a atualização automática</button>{% endif %}
+      </form>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if a.notas and a.versao_nova %}
+  <h2>O que muda na versão {{ a.versao_nova }}</h2>
+  <div class="card" style="white-space:pre-wrap;font-size:.9rem">{{ a.notas }}</div>
+  {% endif %}
+
+  <details class="card avancado">
+    <summary>Como funciona e segurança</summary>
+    <ul class="muted" style="margin:.6rem 0 0;font-size:.88rem">
+      <li>As versões vêm das publicações oficiais do projeto no GitHub (<code>{{ repo }}</code>).</li>
+      <li>O arquivo baixado só é usado se o código de conferência (SHA-256) bater com o publicado pelo GitHub; senão é apagado.</li>
+      <li>O <code>.exe</code> novo fica ao lado do programa como <code>PreservaScan.novo.exe</code> até a troca. Se a troca falhar, o programa abre na versão anterior; depois de 3 falhas aquela versão é descartada.</li>
+      <li>Registro do que aconteceu: <code>atualizacao.log</code>, ao lado do programa.</li>
+      <li>O programa precisa estar numa pasta onde o usuário pode gravar (ex.: Documentos ou Área de Trabalho).</li>
+    </ul>
+  </details>
+{% endblock %}

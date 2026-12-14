@@ -43,6 +43,7 @@ import espelhamento  # planeja o espelhamento / compra de discos (fase 2)
 import consolidado   # visão entre discos: o que está repetido onde (fase 2)
 import executar       # execução guiada e segura da limpeza (fase 2)
 import importar       # traz manifestos varridos em outras máquinas
+import atualizacao    # o .exe se atualiza sozinho a partir das Releases do GitHub
 
 
 def _recurso(rel):
@@ -75,7 +76,8 @@ def _tem_manifestos():
 
 def _ctx(**extra):
     """Contexto comum a todas as telas (sidebar): status do banco e se há manifestos."""
-    base = {"online": db.conectado(), "tem_manifestos": _tem_manifestos(), "versao": VERSAO}
+    base = {"online": db.conectado(), "tem_manifestos": _tem_manifestos(), "versao": VERSAO,
+            "atualizacao": atualizacao.ESTADO}
     base.update(extra)
     return base
 
@@ -359,6 +361,7 @@ def _aquecer_indices():
 @app.on_event("startup")
 def _ao_iniciar():
     threading.Thread(target=_aquecer_indices, daemon=True).start()
+    atualizacao.iniciar_em_segundo_plano()     # consulta o GitHub e baixa a versão nova, se houver
 
 
 # ---------------------------------------------------------------- busca no acervo inteiro
@@ -659,6 +662,57 @@ def config_salvar(request: Request, connection_string: str = Form("")):
     db.configurar(url)
     _salvar_env(url)
     return RedirectResponse(url="/", status_code=303)
+
+
+# ---------------------------------------------------------------- atualizações
+@app.get("/atualizacao", response_class=HTMLResponse)
+def tela_atualizacao(request: Request, msg: str = ""):
+    return templates.TemplateResponse(request, "atualizacao.html", _ctx(
+        ativo="atualizacao", automatica=atualizacao.automatica(), empacotado=atualizacao.empacotado(),
+        rodando=_rodando(), msg=msg[:200], repo=atualizacao.REPO))
+
+
+@app.post("/atualizacao/verificar")
+def atualizacao_verificar():
+    if atualizacao.empacotado():
+        threading.Thread(target=atualizacao.verificar_e_baixar, daemon=True).start()
+    return RedirectResponse(url="/atualizacao", status_code=303)
+
+
+@app.post("/atualizacao/automatica")
+def atualizacao_automatica(ligada: str = Form("")):
+    try:
+        atualizacao.definir_automatica(bool(ligada))
+    except OSError as e:
+        return RedirectResponse(url="/atualizacao?msg=" + quote(f"Não foi possível salvar: {e}"), status_code=303)
+    if ligada and atualizacao.ESTADO["situacao"] in ("desligada", "parada"):
+        threading.Thread(target=atualizacao.verificar_e_baixar, daemon=True).start()
+    return RedirectResponse(url="/atualizacao", status_code=303)
+
+
+@app.post("/atualizacao/agora", response_class=HTMLResponse)
+def atualizacao_agora(request: Request):
+    """Troca o .exe já, sem esperar a próxima abertura — nunca durante uma varredura."""
+    if _rodando():
+        return RedirectResponse(url="/atualizacao?msg=" + quote(
+            "Há uma varredura em andamento: a atualização fica para quando ela terminar."), status_code=303)
+    if not atualizacao.empacotado() or atualizacao.ESTADO.get("situacao") != "pronta":
+        return RedirectResponse(url="/atualizacao", status_code=303)
+
+    def _trocar():
+        time.sleep(1.0)                           # deixa a resposta chegar ao navegador
+        try:
+            if atualizacao.aplicar():
+                os._exit(0)                       # o .novo espera este processo fechar e faz a troca
+        except Exception:
+            pass
+    threading.Thread(target=_trocar, daemon=True).start()
+    return HTMLResponse(
+        "<!doctype html><meta charset='utf-8'><title>Atualizando…</title>"
+        "<body style='font-family:system-ui;padding:3rem;max-width:560px;margin:auto;line-height:1.6'>"
+        f"<h2>Atualizando para a versão {html.escape(atualizacao.ESTADO.get('versao_nova') or '')}…</h2>"
+        "<p>O programa vai fechar e abrir de novo sozinho, numa janela nova, em alguns segundos. "
+        "Pode fechar esta janela.</p></body>")
 
 
 def _confirmar_nome(request, disco, parecidas, campos):
