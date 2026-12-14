@@ -25,6 +25,7 @@ Uso:
 import os
 import csv
 import json
+import datetime
 import argparse
 from pathlib import Path
 
@@ -93,6 +94,113 @@ def _planejar_grupo(copias, min_copias, min_discos):
     return mantidos, removiveis, n_discos, risco
 
 
+def _disco_vazio():
+    return {"arquivos": 0, "bytes": 0, "removiveis": 0, "bytes_removiveis": 0, "risco_bytes": 0}
+
+
+# Motivos do plano em poucas palavras (filtro da tela).
+MOTIVOS = {
+    "mesmo_disco": "cópia extra no mesmo HD",
+    "excedente": "cópia além de 2 em 2 HDs",
+    "risco": "cópia extra num conteúdo que só está em 1 HD",
+}
+
+
+def _motivo_curto(motivo):
+    m = (motivo or "").lower()
+    if "só 1 disco" in m:
+        return "risco"
+    if "mesmo disco" in m:
+        return "mesmo_disco"
+    return "excedente"
+
+
+def _assinatura(manifest_dir):
+    """Tamanho + data de cada manifesto: se mudar, o plano ficou desatualizado."""
+    out = {}
+    for mf in _manifestos(manifest_dir):
+        st = mf.stat()
+        out[mf.name] = [st.st_size, int(st.st_mtime)]
+    return out
+
+
+def desatualizado(manifest_dir, resumo):
+    """Lista do que mudou desde que o plano foi gerado (vazia = plano em dia)."""
+    antes = (resumo or {}).get("manifestos")
+    if antes is None:
+        return []
+    agora = _assinatura(manifest_dir)
+    mudou = [n for n, v in agora.items() if antes.get(n) != v]
+    sumiu = [n for n in antes if n not in agora]
+    return sorted(mudou + sumiu)
+
+
+def ler_resumo(saida_dir):
+    p = Path(saida_dir) / "plano_dedup_resumo.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _pasta_de(caminho):
+    return str(caminho or "").replace("\\", "/").strip("/").rpartition("/")[0]
+
+
+def ler_plano(saida_dir, disco="", motivo="", busca="", pagina=1, por_pagina=25):
+    """O plano agrupado para a TELA: um grupo por conteúdo (SHA-256), com a(s)
+    cópia(s) que FICAM e as que podem SAIR, do que libera mais espaço para o que
+    libera menos. Filtros: HD (onde sai), motivo e trecho do caminho/nome."""
+    saida = Path(saida_dir)
+    plano, manter = saida / "plano_dedup.csv", saida / "plano_dedup_manter.csv"
+    if not plano.exists():
+        return None
+    busca = (busca or "").strip().lower()
+    grupos = {}
+    with open(plano, encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            g = grupos.get(r["sha256"])
+            if g is None:
+                g = grupos[r["sha256"]] = {"sha256": r["sha256"], "sai": [], "fica": [],
+                                           "tamanho": int(r.get("tamanho_bytes") or 0),
+                                           "risco": False}
+            mc = _motivo_curto(r.get("motivo"))
+            g["risco"] = g["risco"] or mc == "risco"
+            g["sai"].append({"disco": r["disco_label"], "caminho": r["caminho"],
+                             "pasta": _pasta_de(r["caminho"]), "motivo": r.get("motivo") or "",
+                             "motivo_curto": mc})
+    if manter.exists():
+        with open(manter, encoding="utf-8", newline="") as f:
+            for r in csv.DictReader(f):
+                g = grupos.get(r["sha256"])
+                if g is not None:
+                    g["fica"].append({"disco": r["disco_label"], "caminho": r["caminho"],
+                                      "pasta": _pasta_de(r["caminho"])})
+    lista = []
+    discos = set()
+    for g in grupos.values():
+        for c in g["sai"]:
+            discos.add(c["disco"])
+        if disco and not any(c["disco"] == disco for c in g["sai"]):
+            continue
+        if motivo and not any(c["motivo_curto"] == motivo for c in g["sai"]):
+            continue
+        if busca and not any(busca in c["caminho"].lower() for c in g["sai"] + g["fica"]):
+            continue
+        g["libera"] = g["tamanho"] * len(g["sai"])
+        g["nome"] = (g["fica"] or g["sai"])[0]["caminho"].replace("\\", "/").rsplit("/", 1)[-1]
+        lista.append(g)
+    lista.sort(key=lambda g: (-g["libera"], g["nome"].lower()))
+    paginas = max(1, -(-len(lista) // por_pagina))
+    pagina = min(max(1, int(pagina or 1)), paginas)
+    return {
+        "grupos": lista[(pagina - 1) * por_pagina: pagina * por_pagina],
+        "encontrados": len(lista), "bytes_filtrados": sum(g["libera"] for g in lista),
+        "pagina": pagina, "paginas": paginas, "discos": sorted(discos),
+        "disco": disco, "motivo": motivo if motivo in MOTIVOS else "", "busca": busca,
+    }
+
+
 def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
     manifest_dir, saida = Path(manifest_dir), Path(saida_dir)
     saida.mkdir(parents=True, exist_ok=True)
@@ -100,8 +208,13 @@ def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
     # Agrupa cópias por SHA-256 (memória ~ nº de arquivos com hash).
     por_sha = {}
     total_arq = 0
+    por_disco = {}       # disco -> agregados para a tela ("antes" e "depois" por HD)
     for mf in _manifestos(manifest_dir):
         for r in _linhas(mf):
+            disco = r.get("disco_label") or mf.stem.replace("manifesto_", "")
+            pd = por_disco.setdefault(disco, _disco_vazio())
+            pd["arquivos"] += 1
+            pd["bytes"] += int(r.get("tamanho_bytes") or 0)
             sha = r.get("sha256")
             if not sha:
                 continue
@@ -118,6 +231,7 @@ def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
     manter_csv = saida / "plano_dedup_manter.csv"
     grupos = removiveis_tot = bytes_recuperaveis = 0
     grupos_risco = arq_risco = bytes_risco = 0
+    por_motivo = {}
 
     with open(plano_csv, "w", newline="", encoding="utf-8") as fp, \
          open(manter_csv, "w", newline="", encoding="utf-8") as fm:
@@ -142,6 +256,9 @@ def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
                 grupos_risco += 1
                 arq_risco += len(mantidos)
                 bytes_risco += sum(c["tamanho_bytes"] for c in mantidos)
+                for c in mantidos:
+                    pd = por_disco.setdefault(c["disco_label"] or "?", _disco_vazio())
+                    pd["risco_bytes"] += c["tamanho_bytes"]
             for c in removiveis:
                 mesmo_disco = c["disco_label"] == principal["disco_label"]
                 if risco:
@@ -152,10 +269,23 @@ def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
                     motivo = f"cópia além das {min_copias} em {min_discos} discos"
                 wp.writerow([sha, c["disco_label"], c["caminho"], c["tamanho_bytes"],
                              motivo, principal["disco_label"], principal["caminho"]])
+                pd = por_disco.setdefault(c["disco_label"] or "?", _disco_vazio())
+                pd["removiveis"] += 1
+                pd["bytes_removiveis"] += c["tamanho_bytes"]
+                pm = por_motivo.setdefault(_motivo_curto(motivo), [0, 0])
+                pm[0] += 1
+                pm[1] += c["tamanho_bytes"]
                 removiveis_tot += 1
                 bytes_recuperaveis += c["tamanho_bytes"]
 
+    for d, pd in por_disco.items():
+        pd["bytes_depois"] = pd["bytes"] - pd["bytes_removiveis"]
+        pd["humano"] = humano(pd["bytes"])
+        pd["removiveis_humano"] = humano(pd["bytes_removiveis"])
+        pd["depois_humano"] = humano(pd["bytes_depois"])
     resumo = {
+        "gerado_em": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "manifestos": _assinatura(manifest_dir),
         "politica": {"min_copias": min_copias, "min_discos": min_discos,
                      "principal": "caminho mais organizado"},
         "arquivos_no_acervo": total_arq,
@@ -164,6 +294,10 @@ def planejar(manifest_dir, saida_dir, min_copias=2, min_discos=2):
         "arquivos_removiveis": removiveis_tot,
         "bytes_recuperaveis": bytes_recuperaveis,
         "espaco_recuperavel_humano": humano(bytes_recuperaveis),
+        "bytes_no_acervo": sum(pd["bytes"] for pd in por_disco.values()),
+        "por_disco": dict(sorted(por_disco.items(), key=lambda kv: -kv[1]["bytes_removiveis"])),
+        "por_motivo": {m: {"arquivos": v[0], "bytes": v[1], "humano": humano(v[1])}
+                       for m, v in sorted(por_motivo.items(), key=lambda kv: -kv[1][1])},
         "risco_1_disco": {
             "grupos": grupos_risco,
             "arquivos_sem_redundancia_entre_discos": arq_risco,

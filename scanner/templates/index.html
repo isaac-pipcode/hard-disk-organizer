@@ -104,7 +104,9 @@
       <div class="campo">
         <label for="disco">Nome deste HD no catálogo <span class="obrig">*</span></label>
         <span class="ajuda">Apelido que identifica este disco no inventário (ex.: <i>TRANSPORTE A</i>). Se o HD já foi varrido, o programa o reconhece pelo nº de série e preenche o <b>mesmo nome</b> — assim a varredura continua de onde parou.</span>
-        <input id="disco" name="disco" required placeholder="ex.: TRANSPORTE A" value="{{ etiqueta or '' }}"{% if etiqueta %} data-fixa="1"{% endif %}>
+        <input id="disco" name="disco" required placeholder="ex.: TRANSPORTE A" value="{{ etiqueta or '' }}"{% if etiqueta %} data-fixa="1"{% endif %} list="etiquetas-conhecidas" autocomplete="off">
+        <datalist id="etiquetas-conhecidas">{% for e in conhecidas %}<option value="{{ e }}">{% endfor %}</datalist>
+        <div id="aviso-nome" class="aviso a-rod" style="display:none;margin:.5rem 0 0" role="status"></div>
       </div>
 
       <div class="campo">
@@ -166,6 +168,36 @@
       }
       radios.forEach(function(r){ r.addEventListener('change', aplicar); });
       aplicar();
+    })();
+    (function(){
+      // Mesmo nome escrito de outro jeito ("HD_R" x "HD R", "HDT04" x "HD T04")?
+      // Avisa na hora: cada grafia vira um HD separado nos relatórios.
+      var etq = document.getElementById('disco'), aviso = document.getElementById('aviso-nome');
+      var conhecidas = {{ conhecidas | tojson }};
+      if(!etq || !aviso) return;
+      function chave(e){
+        var k = (e || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+        return (k.indexOf("HD") === 0 && k.length > 2) ? k.slice(2) : k;
+      }
+      function conferir(){
+        var v = etq.value.trim(), k = chave(v);
+        var iguais = conhecidas.filter(function(e){ return e !== v && k && chave(e) === k; });
+        if(!iguais.length || conhecidas.indexOf(v) >= 0){ aviso.style.display = "none"; return; }
+        aviso.innerHTML = "";
+        aviso.appendChild(document.createTextNode("Já existe um HD chamado "));
+        iguais.forEach(function(e, i){
+          var b = document.createElement("button"); b.type = "button"; b.className = "btn sec";
+          b.style.cssText = "padding:.1rem .6rem;font-size:.85rem;margin:0 .25rem";
+          b.textContent = e; b.title = "Usar este nome";
+          b.onclick = function(){ etq.value = e; conferir(); };
+          aviso.appendChild(b);
+        });
+        aviso.appendChild(document.createTextNode(" — é o mesmo disco? Use o mesmo nome para a varredura continuar no mesmo inventário."));
+        aviso.style.display = "block";
+      }
+      etq.addEventListener("input", conferir);
+      document.querySelectorAll('input[name="raiz"]').forEach(function(r){ r.addEventListener("change", function(){ setTimeout(conferir, 0); }); });
+      conferir();
     })();
   </script>
 {% endblock %}

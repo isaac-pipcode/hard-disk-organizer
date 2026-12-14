@@ -34,6 +34,14 @@
              padding:.15rem .55rem; border-radius:999px; text-decoration:none; }
     .status.on{ background:rgba(110,231,160,.16); color:#7fe0a3; }
     .status.off{ background:rgba(255,210,122,.16); color:#ffce7a; }
+    .busca-side{ display:flex; align-items:center; gap:.45rem; margin:.8rem .9rem 0; padding:0 .6rem; min-height:38px;
+                 border-radius:9px; background:rgba(255,255,255,.07); color:var(--sidebar-mut); }
+    .busca-side:focus-within{ outline:2px solid var(--accent); }
+    .busca-side svg{ width:16px; height:16px; flex:none; }
+    .busca-side input{ flex:1; min-width:0; border:0; background:transparent; color:#fff; padding:.4rem 0; font-size:.86rem; }
+    .busca-side input::placeholder{ color:var(--sidebar-mut); }
+    .busca-side input:focus{ outline:none; }
+    .busca-side kbd{ font:inherit; font-size:.7rem; border:1px solid rgba(255,255,255,.18); border-radius:4px; padding:0 .3rem; }
     nav.flow{ padding:.8rem .6rem; overflow-y:auto; flex:1; }
     .flow .grupo{ font-size:.68rem; text-transform:uppercase; letter-spacing:.08em;
                   color:var(--sidebar-mut); margin:1rem .6rem .3rem; font-weight:700; }
@@ -131,18 +139,27 @@
       {% if online %}<a class="status on" href="/config">● conectado ao banco</a>
       {% else %}<a class="status off" href="/config">● modo offline</a>{% endif %}
     </div>
+    <form class="busca-side" action="/buscar" method="get" role="search">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="search" name="q" id="busca-global" placeholder="Buscar em todos os HDs" aria-label="Buscar arquivos em todos os HDs" value="{{ q if ativo == 'buscar' else '' }}">
+      <kbd title="Atalho: tecla /">/</kbd>
+    </form>
     <nav class="flow">
-      <div class="grupo">Etapa 1 · Varredura</div>
-      <a href="/" class="{{ 'ativo' if ativo=='acervo' }}"><span class="ic">🗂️</span> Acervo</a>
-      <a href="/varrer" class="{{ 'ativo' if ativo=='varredura' }}"><span class="ic">🔍</span> Varrer disco</a>
+      {% set trava = '' if tem_manifestos else ' trava' %}
+      <div class="grupo">Acervo</div>
+      <a href="/" class="{{ 'ativo' if ativo=='acervo' }}"><span class="ic">🗂️</span> Visão geral dos HDs</a>
+      <a href="/buscar" class="{{ 'ativo' if ativo=='buscar' }}{{ trava }}"><span class="ic">🔎</span> Buscar arquivo</a>
+      <a href="/catalogo" class="{{ 'ativo' if ativo=='catalogo' }}{{ trava }}"><span class="ic">🎞️</span> Catálogo de obras</a>
+      <div class="grupo">Análise{% if not tem_manifestos %} <span class="muted" style="text-transform:none;font-weight:400">(após varrer ou importar)</span>{% endif %}</div>
+      <a href="/passo/relatorio" class="{{ 'ativo' if ativo=='relatorio' }}{{ trava }}"><span class="ic">📊</span> Relatório do acervo</a>
+      <a href="/passo/dedup" class="{{ 'ativo' if ativo=='dedup' }}{{ trava }}"><span class="ic">🧹</span> Duplicatas</a>
+      <a href="/passo/espelhamento" class="{{ 'ativo' if ativo=='espelhamento' }}{{ trava }}"><span class="ic">💽</span> Cópias de segurança</a>
+      <a href="/passo/consolidado" class="{{ 'ativo' if ativo=='consolidado' }}{{ trava }}"><span class="ic">🗺️</span> Mapa entre HDs</a>
+      <div class="grupo">Operação</div>
+      <a href="/varrer" class="{{ 'ativo' if ativo=='varredura' }}"><span class="ic">🔍</span> Varrer HD</a>
       <a href="/enviar" class="{{ 'ativo' if ativo=='enviar' }}"><span class="ic">📤</span> Enviar resultados</a>
-      <a href="/passo/importar" class="{{ 'ativo' if ativo=='importar' }}"><span class="ic">📥</span> Importar manifestos</a>
-      <div class="grupo">Etapa 2 · Análise{% if not tem_manifestos %} <span class="muted" style="text-transform:none;font-weight:400">(após varrer ou importar)</span>{% endif %}</div>
-      <a href="/passo/relatorio" class="{{ 'ativo' if ativo=='relatorio' }}{{ ' trava' if not tem_manifestos }}"><span class="ic">📊</span> Relatório do acervo</a>
-      <a href="/passo/dedup" class="{{ 'ativo' if ativo=='dedup' }}{{ ' trava' if not tem_manifestos }}"><span class="ic">🧹</span> Deduplicação</a>
-      <a href="/passo/espelhamento" class="{{ 'ativo' if ativo=='espelhamento' }}{{ ' trava' if not tem_manifestos }}"><span class="ic">💽</span> Espelhamento</a>
-      <a href="/passo/consolidado" class="{{ 'ativo' if ativo=='consolidado' }}{{ ' trava' if not tem_manifestos }}"><span class="ic">🗺️</span> Mapa entre discos</a>
-      <a href="/passo/execucao" class="{{ 'ativo' if ativo=='execucao' }}{{ ' trava' if not tem_manifestos }}"><span class="ic">🧯</span> Executar limpeza</a>
+      <a href="/passo/importar" class="{{ 'ativo' if ativo=='importar' }}"><span class="ic">📥</span> Importar inventários</a>
+      <a href="/passo/execucao" class="{{ 'ativo' if ativo=='execucao' }}{{ trava }}"><span class="ic">🧯</span> Executar limpeza</a>
       <div class="grupo">Configuração</div>
       <a href="/config" class="{{ 'ativo' if ativo=='config' }}"><span class="ic">🔌</span> Banco de dados</a>
     </nav>
@@ -151,6 +168,15 @@
   <main>
     {% block conteudo %}{% endblock %}
   </main>
+  <script>
+    // "/" leva à busca no acervo inteiro (fora de campos de texto)
+    document.addEventListener("keydown", function(e){
+      var t = e.target.tagName;
+      if(e.key === "/" && !e.ctrlKey && !e.metaKey && t !== "INPUT" && t !== "TEXTAREA" && t !== "SELECT"){
+        var b = document.getElementById("busca-global"); if(b){ e.preventDefault(); b.focus(); b.select(); }
+      }
+    });
+  </script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

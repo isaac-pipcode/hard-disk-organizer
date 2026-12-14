@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block titulo %}{{ o.titulo }} — Catálogo — PRESERVA-SCAN{% endblock %}
+{% block head_extra %}
+<style>
+  .migalhas{ font-size:.86rem; margin-bottom:.6rem; } .migalhas a{ text-decoration:none; }
+  .cab-obra{ display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; justify-content:space-between; }
+  .cab-obra h1{ margin:0; }
+  .meta{ color:var(--muted); font-size:.92rem; margin:.2rem 0 0; }
+  .ficha{ display:grid; grid-template-columns:11rem 1fr; gap:.45rem 1rem; margin:0; font-size:.92rem; }
+  .ficha dt{ color:var(--muted); font-weight:600; } .ficha dd{ margin:0; white-space:pre-wrap; }
+  .ficha dd.falta{ color:var(--warn); font-style:italic; }
+  .selo{ font-size:.78rem; font-weight:700; padding:.15rem .6rem; border-radius:999px; white-space:nowrap; }
+  .selo.segura{ color:var(--ok); background:var(--ok-soft); } .selo.parcial{ color:var(--warn); background:var(--warn-soft); }
+  .selo.risco{ color:var(--err); background:var(--err-soft); } .selo.sem_dados{ color:var(--muted); background:var(--surface2); }
+  .chip{ display:inline-block; font-size:.74rem; font-weight:700; padding:.05rem .5rem; border-radius:6px;
+         border:1.5px solid var(--ink); background:var(--surface); white-space:nowrap; text-decoration:none; color:var(--ink); }
+  .prot{ height:8px; border-radius:4px; background:var(--err-soft); overflow:hidden; min-width:80px; }
+  .prot span{ display:block; height:100%; background:var(--ok); }
+  td.num, th.num{ text-align:right; white-space:nowrap; }
+  @media (max-width:640px){ .ficha{ grid-template-columns:1fr; } .ficha dd{ margin-bottom:.4rem; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+  <nav class="migalhas"><a href="/catalogo">← Catálogo de obras</a></nav>
+  {% if ok %}<div class="aviso a-ok">Ficha salva.</div>{% endif %}
+
+  <div class="cab-obra">
+    <div>
+      <h1>{{ o.titulo }}</h1>
+      <p class="meta">{{ [o.tipo_rotulo, o.ano, o.duracao] | select | join(' · ') }}
+        {% if o.direcao %} · direção: {{ o.direcao }}{% endif %}</p>
+    </div>
+    <div class="btn-row" style="margin:0">
+      <a class="btn" href="/catalogo/{{ o.id }}/editar">Editar ficha</a>
+    </div>
+  </div>
+
+  <div class="cards-num" style="margin:1.1rem 0">
+    <div class="kpi"><div class="n">{{ humano(o.bytes) or '—' }}</div><small>em {{ o.versoes_m|length }} {{ 'versão' if o.versoes_m|length == 1 else 'versões' }}</small></div>
+    <div class="kpi"><div class="n"><span class="selo {{ o.situacao }}" style="font-size:.95rem">{{ situacoes[o.situacao] }}</span></div>
+      <small>{{ o.protegido_pct }}% do volume também está em outro HD</small></div>
+    <div class="kpi"><div class="n">{{ o.ficha.feitos }}/{{ o.ficha.total }}</div><small>campos da ficha{% if o.ficha.faltam %} · falta {{ o.ficha.faltam|join(', ')|lower }}{% endif %}</small></div>
+  </div>
+
+  {% if o.sem_inventario %}
+  <div class="aviso a-rod">Sem inventário neste computador para: {{ o.sem_inventario|join(', ') }}. Importe o pacote desse HD para ver os números.</div>
+  {% endif %}
+
+  <h2>Onde a obra está</h2>
+  <div class="card pad0" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>Versão</th><th>HD e pasta</th><th class="num">Arquivos</th><th class="num">Volume</th><th>Também em</th><th style="width:14%">Protegido</th></tr></thead>
+      <tbody>
+      {% for v in o.versoes_m %}
+      <tr>
+        <td style="white-space:nowrap"><b>{{ v.rotulo }}</b></td>
+        <td><a class="chip" href="/conteudo/{{ v.disco | urlencode }}">{{ v.disco }}</a>
+            <a href="/conteudo/{{ v.disco | urlencode }}?{{ {'pasta': v.pasta} | urlencode }}" style="word-break:break-all">{{ v.pasta or '(raiz do HD)' }}</a>
+            {% if v.m.inventario and not v.m.arquivos %}<br><span style="color:var(--warn);font-size:.78rem">Pasta não encontrada no inventário deste HD (renomeada ou digitada diferente?). Corrija em “Editar ficha”.</span>{% endif %}</td>
+        <td class="num">{{ '{:,}'.format(v.m.arquivos).replace(',', '.') if v.m.inventario else '—' }}</td>
+        <td class="num">{{ humano(v.m.bytes) or '—' }}{% if v.m.segundos %}<br><span class="muted" style="font-size:.78rem">{{ (v.m.segundos // 60) }} min de vídeo</span>{% endif %}</td>
+        <td>{% for h in v.m.outros_hds|sort %}<span class="chip" style="margin:0 .2rem .2rem 0">{{ h }}</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
+        <td><div class="prot" title="{{ v.protegido_pct }}% do volume desta versão existe em outro HD"><span style="width:{{ v.protegido_pct }}%"></span></div>
+            <span class="muted" style="font-size:.76rem">{{ v.protegido_pct }}%</span></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">Nenhuma pasta ligada a esta obra. Use “Editar ficha” para adicionar, ou abra a pasta no HD e clique em “Catalogar esta pasta”.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if o.situacao in ('parcial', 'risco') %}
+  <p class="ajuda">A parte em vermelho só existe num HD: entra no plano de <a href="/passo/espelhamento">Cópias de segurança</a>.</p>
+  {% endif %}
+
+  <h2>Ficha</h2>
+  <div class="card">
+    <dl class="ficha">
+      {% for campo, rot in [('titulo','Título'),('ano','Ano'),('tipo_rotulo','Tipo'),('direcao','Direção'),('ficha_tecnica','Ficha técnica'),('sinopse','Sinopse'),('assuntos','Assuntos'),('origem','Curso / projeto'),('direitos','Direitos / autorização'),('observacoes','Observações')] %}
+      <dt>{{ rot }}</dt>
+      {% if o[campo] %}<dd>{{ o[campo] }}</dd>{% else %}<dd class="falta">a preencher</dd>{% endif %}
+      {% endfor %}
+    </dl>
+    <p class="muted" style="font-size:.78rem;margin:.9rem 0 0">Catalogada em {{ o.criado_em|data_curta }} · última alteração em {{ o.atualizado_em|data_curta }}</p>
+  </div>
+
+  <details class="card avancado">
+    <summary>Excluir esta obra do catálogo</summary>
+    <form method="post" action="/catalogo/{{ o.id }}/excluir" onsubmit="return confirm('Excluir esta obra do catálogo? Os arquivos nos HDs não são tocados.')" style="margin-top:.7rem">
+      <p class="ajuda">Remove só a ficha. Nenhum arquivo dos HDs é tocado.</p>
+      <button class="btn sec" style="color:var(--err);border-color:var(--err)">Excluir do catálogo</button>
+    </form>
+  </details>
+{% endblock %}

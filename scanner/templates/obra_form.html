@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block titulo %}{{ 'Nova obra' if novo else 'Editar ' ~ obra.titulo }} — Catálogo — PRESERVA-SCAN{% endblock %}
+{% block head_extra %}
+<style>
+  .duas{ display:grid; grid-template-columns:1fr 1fr; gap:0 1rem; }
+  .versao{ display:grid; grid-template-columns:11rem 11rem 1fr auto; gap:.5rem; align-items:center; margin:0 0 .5rem; }
+  .versao button{ background:none; border:0; color:var(--err); font-size:1.1rem; cursor:pointer; padding:.3rem .5rem; }
+  .ja{ background:var(--accent-soft); border:1px solid var(--accent); border-radius:12px; padding:.9rem 1rem; margin:0 0 1rem; }
+  .ja form{ display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.5rem; }
+  .ja select{ flex:1 1 240px; width:auto; }
+  @media (max-width:700px){ .duas, .versao{ grid-template-columns:1fr; } }
+</style>
+{% endblock %}
+{% block conteudo %}
+  <nav style="font-size:.86rem;margin-bottom:.6rem"><a href="{{ '/catalogo' if novo else '/catalogo/' ~ obra.id }}" style="text-decoration:none">← {{ 'Catálogo de obras' if novo else obra.titulo }}</a></nav>
+  <h1>{{ 'Nova obra' if novo else 'Editar ficha' }}</h1>
+  {% if novo and origem.disco %}
+  <p class="lede">A partir da pasta <b>{{ origem.disco }}</b> › <code>{{ origem.pasta or '(raiz)' }}</code>. Título, ano e tipo de versão foram sugeridos pelo caminho — confira.</p>
+  {% else %}
+  <p class="lede">Só o título é obrigatório; o resto pode ser completado aos poucos.</p>
+  {% endif %}
+
+  {% if erro %}<div class="aviso a-err">{{ erro }}</div>{% endif %}
+
+  {% if existentes %}
+  <div class="ja">
+    <b>Esta pasta é outra versão de uma obra já catalogada?</b> (ex.: o material bruto de um filme que já tem o master na ficha)
+    <form method="post" action="" id="form-ja" onsubmit="this.action='/catalogo/'+this.obra.value+'/adicionar'">
+      <select name="obra" aria-label="Obra">{% for e in existentes %}<option value="{{ e.id }}">{{ e.titulo }}{% if e.ano %} ({{ e.ano }}){% endif %}</option>{% endfor %}</select>
+      <select name="tipo" aria-label="Tipo de versão" style="flex:0 1 200px">{% for k, v in tipos_versao.items() %}<option value="{{ k }}" {{ 'selected' if obra.versoes and obra.versoes[0].tipo == k }}>{{ v }}</option>{% endfor %}</select>
+      <input type="hidden" name="disco" value="{{ origem.disco }}"><input type="hidden" name="pasta" value="{{ origem.pasta }}">
+      <button class="btn sec">Adicionar a esta obra</button>
+    </form>
+  </div>
+  {% endif %}
+
+  <form method="post" action="/catalogo/salvar" class="card">
+    <input type="hidden" name="id" value="{{ obra.id or '' }}">
+    <div class="duas">
+      <div class="campo"><label for="titulo">Título <span class="obrig">*</span></label>
+        <input id="titulo" name="titulo" value="{{ obra.titulo or '' }}" required autofocus></div>
+      <div class="duas" style="gap:0 .7rem">
+        <div class="campo"><label for="ano">Ano</label><input id="ano" name="ano" value="{{ obra.ano or '' }}" inputmode="numeric" maxlength="4" placeholder="ex.: 2019"></div>
+        <div class="campo"><label for="tipo">Tipo</label>
+          <select id="tipo" name="tipo"><option value="">—</option>{% for k, v in tipos_obra.items() %}<option value="{{ k }}" {{ 'selected' if obra.tipo == k }}>{{ v }}</option>{% endfor %}</select></div>
+      </div>
+    </div>
+    <div class="duas">
+      <div class="campo"><label for="direcao">Direção</label><input id="direcao" name="direcao" value="{{ obra.direcao or '' }}"></div>
+      <div class="campo"><label for="origem">Curso / projeto de origem</label><input id="origem" name="origem" value="{{ obra.origem or '' }}" placeholder="ex.: Lab. de Cinema 2019, Curso de Documentário"></div>
+    </div>
+    <div class="campo"><label for="ficha_tecnica">Ficha técnica <span class="opc">(equipe e elenco)</span></label>
+      <textarea id="ficha_tecnica" name="ficha_tecnica" rows="2">{{ obra.ficha_tecnica or '' }}</textarea></div>
+    <div class="campo"><label for="sinopse">Sinopse</label><textarea id="sinopse" name="sinopse" rows="3">{{ obra.sinopse or '' }}</textarea></div>
+    <div class="duas">
+      <div class="campo"><label for="assuntos">Assuntos <span class="opc">(separe por vírgula)</span></label><input id="assuntos" name="assuntos" value="{{ obra.assuntos or '' }}" placeholder="ex.: dança, Cariri, memória"></div>
+      <div class="campo"><label for="direitos">Direitos / autorização</label><input id="direitos" name="direitos" value="{{ obra.direitos or '' }}" placeholder="ex.: cessão assinada, uso educativo"></div>
+    </div>
+    <div class="campo"><label for="observacoes">Observações</label><textarea id="observacoes" name="observacoes" rows="2">{{ obra.observacoes or '' }}</textarea></div>
+
+    <h2 style="margin-top:.6rem">Onde está nos HDs</h2>
+    <p class="ajuda">Cada linha é uma versão da obra numa pasta de um HD inventariado. Volume, duração e cópias são calculados pelo inventário.</p>
+    <div id="versoes">
+      {% for v in (obra.versoes or []) %}
+      <div class="versao">
+        <select name="v_tipo" aria-label="Tipo de versão">{% for k, rot in tipos_versao.items() %}<option value="{{ k }}" {{ 'selected' if v.tipo == k }}>{{ rot }}</option>{% endfor %}</select>
+        <select name="v_disco" aria-label="HD">{% for d in discos %}<option {{ 'selected' if v.disco == d }}>{{ d }}</option>{% endfor %}{% if v.disco not in discos %}<option selected>{{ v.disco }}</option>{% endif %}</select>
+        <input name="v_pasta" value="{{ v.pasta }}" aria-label="Pasta" placeholder="pasta dentro do HD">
+        <button type="button" title="Tirar esta versão" onclick="this.parentNode.remove()">✕</button>
+      </div>
+      {% endfor %}
+    </div>
+    <template id="modelo-versao">
+      <div class="versao">
+        <select name="v_tipo" aria-label="Tipo de versão">{% for k, rot in tipos_versao.items() %}<option value="{{ k }}">{{ rot }}</option>{% endfor %}</select>
+        <select name="v_disco" aria-label="HD">{% for d in discos %}<option>{{ d }}</option>{% endfor %}</select>
+        <input name="v_pasta" aria-label="Pasta" placeholder="pasta dentro do HD (copie do endereço na tela do HD)">
+        <button type="button" title="Tirar esta versão" onclick="this.parentNode.remove()">✕</button>
+      </div>
+    </template>
+    <button type="button" class="btn ghost" style="padding:.45rem .9rem;font-size:.88rem"
+            onclick="document.getElementById('versoes').appendChild(document.getElementById('modelo-versao').content.cloneNode(true))">+ Adicionar versão</button>
+
+    <div class="btn-row"><button class="btn">Salvar ficha</button>
+      <a class="btn ghost" href="{{ '/catalogo' if novo else '/catalogo/' ~ obra.id }}">Cancelar</a></div>
+  </form>
+{% endblock %}

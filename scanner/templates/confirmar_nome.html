@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Este HD já tem nome? — PRESERVA-SCAN{% endblock %}
+{% block conteudo %}
+  <h1>Este HD já tem nome?</h1>
+  <div class="card">
+    <p style="margin-top:0">Você digitou <b>{{ disco }}</b>, mas já existe
+      {% for p in parecidas %}<b>{{ p }}</b>{{ ', ' if not loop.last }}{% endfor %} — escrito de outro jeito.
+      Se for o <b>mesmo disco</b>, use o mesmo nome: a varredura continua no mesmo inventário e o HD não aparece
+      duplicado nos relatórios.</p>
+    <div class="btn-row">
+      {% for p in parecidas %}
+      <form method="post" action="/varrer" style="display:inline">
+        {% for k, v in campos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <input type="hidden" name="disco" value="{{ p }}"><button class="btn">Usar “{{ p }}”</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="/varrer" style="display:inline">
+        {% for k, v in campos.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <input type="hidden" name="disco" value="{{ disco }}"><input type="hidden" name="nome_confirmado" value="1">
+        <button class="btn ghost">É outro HD: criar “{{ disco }}”</button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

@@ -37,3 +37,24 @@ def manifestos(pasta):
 
 def novo_registro(pasta, etiqueta):
     return Path(pasta) / f"operacao_{etiqueta}_{time.strftime('%Y%m%d_%H%M%S')}.log"
+
+
+def chave_etiqueta(etiqueta):
+    """Forma "comparável" do nome de um HD: sem espaços, _, -, . e sem o prefixo
+    "HD" e sem acento — "HD_R", "HD R" e "hd-r" viram "R"; "HDT04" e "HD T04"
+    viram "T04"; "EDIÇÃO" e "EDICAO" são iguais.
+    Em campo, o mesmo HD ganhou nomes assim em leituras diferentes, e cada nome
+    virou um "HD" separado nos relatórios."""
+    import unicodedata
+    sem_acento = unicodedata.normalize("NFKD", str(etiqueta or "")).encode("ascii", "ignore").decode()
+    k = "".join(ch for ch in sem_acento.upper() if ch.isalnum())
+    return k[2:] if k.startswith("HD") and len(k) > 2 else k
+
+
+def parecidas(etiqueta, conhecidas):
+    """Nomes já usados que são o MESMO nome escrito de outro jeito."""
+    etiqueta = (etiqueta or "").strip()
+    alvo = chave_etiqueta(etiqueta)
+    if not alvo:
+        return []
+    return sorted(e for e in conhecidas if e != etiqueta and chave_etiqueta(e) == alvo)

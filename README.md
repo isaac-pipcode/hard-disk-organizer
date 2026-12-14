@@ -171,7 +171,7 @@ Atualiza o manifesto (**CSV e JSONL, mantidos em sincronia**) e o banco por upse
 O Siegfried só é acionado quando há de fato formato a preencher — senão o backfill
 não relê a árvore à toa.
 
-## Importar manifestos de outras máquinas
+## Importar inventários de outras máquinas
 
 Quando os discos foram varridos em **computadores diferentes**, as etapas de análise
 (relatório, deduplicação, espelhamento, mapa entre discos, execução) só enxergam o que
@@ -191,6 +191,60 @@ python scanner/importar.py --origem E:\manifestos --manifestos ./manifestos
   outra passada — ou dois discos com a mesma etiqueta). Com **"substituir"**
   (`--substituir`), o antigo vai para `manifestos/_substituidos/<data>/`.
 - A importação é local: não envia ao banco.
+
+## Menu: Acervo · Análise · Operação
+
+O menu lateral é organizado pelo que a pessoa quer fazer, não pela ordem do projeto:
+
+- **Acervo** — *Visão geral dos HDs* (cartões), *Buscar arquivo* e *Catálogo de obras*.
+- **Análise** — *Relatório do acervo*, *Duplicatas*, *Cópias de segurança* (compra de
+  discos) e *Mapa entre HDs*. Ao reabrir, cada tela mostra o último cálculo salvo.
+- **Operação** — *Varrer HD*, *Enviar resultados*, *Importar inventários* e
+  *Executar limpeza* (a única tela que mexe em arquivos, sempre via quarentena).
+
+Todos os tamanhos usam **base decimal** (1 TB = 10¹² bytes), a mesma da etiqueta do
+HD e do cálculo de compra de discos — um HD de 4 TB aparece como "4 TB".
+
+### Buscar arquivo (todos os HDs)
+
+A caixa no topo do menu (atalho: tecla **/**) procura em **todos os inventários** ao
+mesmo tempo, com os HDs desligados. Várias palavras acham o que tem todas; acentos,
+maiúsculas, `_` e `-` não importam (`mar aberto` acha `Mar_Aberto-FINAL.mov`). Cópias
+idênticas (mesmo SHA-256) aparecem como **um resultado com todos os lugares** onde
+estão; buscar pelo começo do SHA-256 lista todas as cópias de um conteúdo. Na tela
+de um HD, cada arquivo mostra **"também em"**: em que outros HDs aquele conteúdo existe.
+
+### Catálogo de obras
+
+Transforma "pastas em HDs" em acervo. Uma **obra** tem uma ficha (título, ano, tipo,
+direção, ficha técnica, sinopse, assuntos, curso/projeto, direitos) e **versões**, cada
+uma apontando para uma pasta de um HD (master, exibição, projeto de edição, bruto, som,
+extras). Na tela de um HD, o botão **"Catalogar esta pasta como obra"** abre a ficha já
+preenchida pelo caminho (título sem a estrutura de câmera `CAM/M4ROOT/CLIP`, sem
+sufixos `.LabAV`/`.CTD` e sem a data colada; ano; tipo de versão) — ou liga a pasta
+a uma obra já catalogada. A grade mostra, por obra, volume, duração, versões, HDs,
+**se está segura** (todo o volume existe em 2+ HDs) e quanto da ficha está preenchido;
+filtros por tipo, ano (linha do tempo) e segurança. Fica em `manifestos/catalogo.json`
+(texto aberto, com `.bak` da versão anterior) e exporta planilha em **Dublin Core**.
+
+### Duplicatas: o plano na tela
+
+O plano de deduplicação aparece no painel, não só em CSV: um resumo em linguagem
+simples, os três passos (revisar → fazer as cópias de segurança → executar a limpeza
+com quarentena), **o que muda em cada HD** (hoje, sai, depois, quanto só existe ali) e
+cada conteúdo repetido com a cópia que **fica** e as que **saem** — com o motivo, links
+para as pastas e filtros por HD, motivo e nome. Se um inventário muda depois do plano,
+as telas de Duplicatas e de Executar limpeza avisam que o plano está desatualizado.
+
+Leituras retomadas ou complementadas podem repetir a linha de um arquivo no
+manifesto; as análises contam **a última linha de cada caminho** (antes, a repetição
+inflava os totais e fazia o arquivo parecer "cópia de si mesmo").
+
+### Nomes de HD parecidos
+
+Ao varrer, se o nome digitado é o de um HD já conhecido escrito de outro jeito
+(`HD_R` × `HD R`, `HDT04` × `HD T04`, `EDIÇÃO` × `EDICAO`), o painel avisa e oferece o
+nome existente — cada grafia viraria um HD separado nos relatórios.
 
 ## Relatório local (sem banco, sem custo)
 

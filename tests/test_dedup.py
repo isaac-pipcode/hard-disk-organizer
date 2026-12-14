@@ -48,12 +48,22 @@ def _rodar(tmp: Path):
     resumo = dedup.planejar(man, sai, min_copias=2, min_discos=2)
     plano = list(csv.DictReader(open(sai / "plano_dedup.csv", encoding="utf-8")))
     manter = list(csv.DictReader(open(sai / "plano_dedup_manter.csv", encoding="utf-8")))
-    return resumo, plano, manter
+    vistas = {
+        "tudo": dedup.ler_plano(sai),
+        "hd_c": dedup.ler_plano(sai, disco="HD-C"),
+        "risco": dedup.ler_plano(sai, motivo="risco"),
+        "busca": dedup.ler_plano(sai, busca="downloads"),
+        "pag": dedup.ler_plano(sai, por_pagina=2, pagina=2),
+        "em_dia": dedup.desatualizado(man, dedup.ler_resumo(sai)),
+    }
+    (man / "manifesto_HD-C.jsonl").write_text("", encoding="utf-8")   # HD-C re-varrido
+    vistas["mudou"] = dedup.desatualizado(man, dedup.ler_resumo(sai))
+    return resumo, plano, manter, vistas
 
 
 def verificar():
     with tempfile.TemporaryDirectory() as td:
-        resumo, plano, manter = _rodar(Path(td))
+        resumo, plano, manter, vistas = _rodar(Path(td))
     checks, falhas = [], []
 
     def check(nome, got, exp):
@@ -95,6 +105,28 @@ def verificar():
     check("arquivos removíveis", resumo["arquivos_removiveis"], 3)      # 1+1+1
     check("bytes recuperáveis", resumo["bytes_recuperaveis"], 1000 + 200 + 500)
     check("grupos em risco (1 disco)", resumo["risco_1_disco"]["grupos"], 1)  # só Y
+
+    # Por HD: quanto sai de cada um (antes/depois na tela).
+    pd = resumo["por_disco"]
+    check("HD-A sai 2 arquivos (X de Downloads + Y)", pd["HD-A"]["removiveis"], 2)
+    check("HD-A libera 1200 B", pd["HD-A"]["bytes_removiveis"], 1200)
+    check("HD-A depois", pd["HD-A"]["bytes_depois"], 2910 - 1200)
+    check("HD-B não perde nada", pd["HD-B"]["removiveis"], 0)
+    check("HD-A guarda 200 B em risco", pd["HD-A"]["risco_bytes"], 200)
+    check("motivos somam o total", sum(m["bytes"] for m in resumo["por_motivo"].values()), 1700)
+
+    # Plano agrupado para a tela.
+    tudo = vistas["tudo"]
+    check("tela: 3 grupos", tudo["encontrados"], 3)
+    check("tela: maior liberação primeiro", tudo["grupos"][0]["sha256"], X)
+    check("tela: X mostra as 2 cópias que ficam", len(tudo["grupos"][0]["fica"]), 2)
+    check("tela: pasta para o link", tudo["grupos"][0]["sai"][0]["pasta"], "Downloads")
+    check("filtro HD-C → só Z", [g["sha256"] for g in vistas["hd_c"]["grupos"]], [Z])
+    check("filtro risco → só Y", [g["sha256"] for g in vistas["risco"]["grupos"]], [Y])
+    check("busca 'downloads' → X", [g["sha256"] for g in vistas["busca"]["grupos"]], [X])
+    check("página 2 de 2", (vistas["pag"]["pagina"], vistas["pag"]["paginas"], len(vistas["pag"]["grupos"])), (2, 2, 1))
+    check("plano em dia", vistas["em_dia"], [])
+    check("plano desatualizado após nova leitura", vistas["mudou"], ["manifesto_HD-C.jsonl"])
 
     return checks, falhas
 

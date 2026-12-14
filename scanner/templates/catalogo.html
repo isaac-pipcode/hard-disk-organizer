@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+{% block titulo %}Catálogo de obras — PRESERVA-SCAN{% endblock %}
+{% block head_extra %}
+<style>
+  main{ max-width:1180px; }
+  .topo{ display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+  .linha-tempo{ display:flex; align-items:flex-end; gap:3px; height:74px; padding:.4rem .2rem 0; margin:0 0 .3rem; overflow-x:auto; }
+  .linha-tempo a{ flex:0 0 38px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%;
+                  text-decoration:none; color:var(--muted); font-size:.66rem; }
+  .linha-tempo a span.b{ flex:none; width:70%; background:var(--accent); opacity:.55; border-radius:4px 4px 0 0; min-height:3px; }
+  .linha-tempo a:hover span.b, .linha-tempo a[aria-current="true"] span.b{ opacity:1; }
+  .linha-tempo a[aria-current="true"]{ color:var(--ink); font-weight:800; }
+  .filtros{ display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; margin:.8rem 0 1rem; }
+  .filtros select{ width:auto; min-width:150px; }
+  .filtros .busca{ flex:1 1 220px; }
+  .situ{ display:flex; flex-wrap:wrap; gap:.35rem; margin:0 0 1rem; }
+  .situ a{ text-decoration:none; font-size:.8rem; padding:.2rem .65rem; border-radius:999px; border:1px solid var(--line);
+           background:var(--surface); color:var(--ink); }
+  .situ a[aria-current="true"]{ border-color:var(--accent); background:var(--accent-soft); color:var(--accent-ink); font-weight:700; }
+  .grade{ display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:.9rem; }
+  .obra{ display:flex; flex-direction:column; background:var(--surface); border:1px solid var(--line); border-radius:14px;
+         overflow:hidden; text-decoration:none; color:var(--ink); transition:border-color .15s, box-shadow .15s; }
+  .obra:hover{ border-color:var(--accent); box-shadow:0 2px 10px rgba(0,0,0,.08); }
+  .capa{ position:relative; height:92px; display:flex; align-items:flex-end; padding:.6rem .8rem; color:#fff;
+         background:linear-gradient(135deg, var(--c1), var(--c2)); }
+  .capa .ano{ position:absolute; top:.5rem; right:.7rem; font-weight:800; font-size:1.25rem; opacity:.9; letter-spacing:.02em; }
+  .capa .tp{ font-size:.72rem; font-weight:700; text-transform:uppercase; letter-spacing:.06em; background:rgba(0,0,0,.22);
+             padding:.1rem .45rem; border-radius:5px; }
+  .capa .ic{ position:absolute; top:.55rem; left:.75rem; font-size:1.3rem; opacity:.85; }
+  .corpo{ padding:.7rem .85rem .8rem; display:flex; flex-direction:column; gap:.35rem; flex:1; }
+  .corpo h3{ margin:0; font-size:1rem; line-height:1.3; }
+  .corpo .dir{ font-size:.8rem; color:var(--muted); }
+  .nums{ font-size:.8rem; color:var(--muted); display:flex; flex-wrap:wrap; gap:.2rem .7rem; }
+  .vers{ display:flex; flex-wrap:wrap; gap:.25rem; }
+  .vers span{ font-size:.7rem; border:1px solid var(--line); border-radius:5px; padding:0 .35rem; background:var(--surface2); }
+  .pe{ margin-top:auto; display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding-top:.4rem; }
+  .selo{ font-size:.72rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; white-space:nowrap; }
+  .selo.segura{ color:var(--ok); background:var(--ok-soft); }
+  .selo.parcial{ color:var(--warn); background:var(--warn-soft); }
+  .selo.risco{ color:var(--err); background:var(--err-soft); }
+  .selo.sem_dados{ color:var(--muted); background:var(--surface2); }
+  .medidor{ display:flex; align-items:center; gap:.35rem; font-size:.7rem; color:var(--muted); }
+  .medidor .m{ width:54px; height:6px; border-radius:3px; background:var(--surface2); overflow:hidden; border:1px solid var(--line); }
+  .medidor .m span{ display:block; height:100%; background:var(--accent); }
+  .vazio{ text-align:center; padding:2.2rem 1rem; }
+  .tipo-curta{ --c1:#2b6ca3; --c2:#3f8fc9; } .tipo-longa{ --c1:#1d4e75; --c2:#2b6ca3; }
+  .tipo-documentario{ --c1:#2f6f4f; --c2:#4c9a72; } .tipo-registro{ --c1:#6b5a2e; --c2:#9a8448; }
+  .tipo-videoclipe{ --c1:#7a3b6e; --c2:#a8579a; } .tipo-animacao{ --c1:#a0522d; --c2:#cf7a4b; }
+  .tipo-serie{ --c1:#3e4a8a; --c2:#5b69b8; } .tipo-institucional{ --c1:#4a5563; --c2:#6b7788; }
+  .tipo-entrevista{ --c1:#5f4b8b; --c2:#8169b5; } .tipo-outro, .tipo-{ --c1:#5b6470; --c2:#7f8995; }
+</style>
+{% endblock %}
+{% macro mil(n) %}{{ '{:,}'.format(n or 0).replace(',', '.') }}{% endmacro %}
+{% set icones = {'curta':'🎬','longa':'🎞️','documentario':'📽️','registro':'🎥','videoclipe':'🎵','animacao':'✏️','serie':'📺','institucional':'🏛️','entrevista':'🎙️','outro':'🎞️'} %}
+{% block conteudo %}
+  <div class="topo">
+    <div>
+      <h1>Catálogo de obras</h1>
+      <p class="lede" style="margin-bottom:.6rem">Cada obra reúne a ficha descritiva e as pastas onde ela está nos HDs (master, bruto, projeto…).
+        Os números vêm do inventário: funcionam com os HDs desligados.</p>
+    </div>
+    <div class="btn-row" style="margin:0">
+      <a class="btn" href="/catalogo/nova">+ Nova obra</a>
+      {% if c and c.total %}<a class="btn ghost" href="/catalogo/exportar.csv" title="Planilha com os campos em Dublin Core">Exportar planilha</a>{% endif %}
+    </div>
+  </div>
+
+  {% if erro %}<div class="aviso a-err">{{ erro }}</div>{% endif %}
+
+  {% if c and not c.total %}
+  <div class="card vazio">
+    <div style="font-size:2rem">🎞️</div>
+    <b>Nenhuma obra catalogada ainda.</b>
+    <p class="muted" style="max-width:520px;margin:.4rem auto 1rem">O jeito mais rápido: abra um HD na <a href="/">Visão geral</a>, entre na pasta de um filme
+      e clique em <b>“Catalogar esta pasta como obra”</b> — título, ano e tipo de versão já vêm preenchidos a partir do caminho.
+      Ou <a href="/buscar">busque</a> pelo nome do filme e abra a pasta de lá.</p>
+    <a class="btn" href="/catalogo/nova">Catalogar a primeira obra</a>
+  </div>
+  {% elif c %}
+  <div class="cards-num" style="margin-bottom:.9rem">
+    <div class="kpi"><div class="n">{{ mil(c.total) }}</div><small>obras · {{ humano(c.bytes) or '0 B' }}</small></div>
+    <div class="kpi"><div class="n">{{ mil(c.por_situacao.segura) }}</div><small>com cópia em 2+ HDs</small></div>
+    <div class="kpi"><div class="n">{{ mil(c.por_situacao.risco + c.por_situacao.parcial) }}</div><small>com parte só em 1 HD</small></div>
+    <div class="kpi"><div class="n">{{ mil(c.completas) }}</div><small>com ficha completa</small></div>
+  </div>
+
+  {% if c.por_ano %}
+  {% set maior = c.por_ano|map(attribute=1)|max %}
+  <nav class="linha-tempo" aria-label="Obras por ano">
+    {% for ano, n in c.por_ano %}
+    <a href="/catalogo?{{ dict(f, ano=('' if f.ano == ano|string else ano)) | urlencode }}" aria-current="{{ 'true' if f.ano == ano|string else 'false' }}" title="{{ n }} obra{{ 's' if n > 1 }} em {{ ano }}">
+      <span style="font-weight:700">{{ n }}</span><span class="b" style="height:{{ (40 * n / maior)|round|int }}px"></span>{{ ano }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  <form class="filtros" method="get" action="/catalogo">
+    <label class="busca"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input type="search" name="busca" value="{{ f.busca }}" placeholder="Título, direção, assunto, curso…" aria-label="Buscar obras"></label>
+    <select name="tipo" aria-label="Tipo de obra" onchange="this.form.submit()">
+      <option value="">Todos os tipos</option>
+      {% for k, v in tipos_obra.items() %}<option value="{{ k }}" {{ 'selected' if f.tipo == k }}>{{ v }}</option>{% endfor %}
+    </select>
+    <input type="hidden" name="ano" value="{{ f.ano }}"><input type="hidden" name="situacao" value="{{ f.situacao }}">
+    <label style="display:flex;gap:.35rem;align-items:center;font-weight:500;font-size:.86rem;margin:0">
+      <input type="checkbox" name="incompletas" value="1" style="width:auto" {{ 'checked' if f.incompletas }} onchange="this.form.submit()"> só fichas incompletas</label>
+  </form>
+  <div class="situ" aria-label="Segurança">
+    <a href="/catalogo?{{ dict(f, situacao='') | urlencode }}" aria-current="{{ 'true' if not f.situacao else 'false' }}">Todas</a>
+    {% for k, rot in situacoes.items() %}{% if c.por_situacao[k] %}
+    <a href="/catalogo?{{ dict(f, situacao=k) | urlencode }}" aria-current="{{ 'true' if f.situacao == k else 'false' }}">{{ rot }} · {{ c.por_situacao[k] }}</a>
+    {% endif %}{% endfor %}
+    {% if f.ano %}<a href="/catalogo?{{ dict(f, ano='') | urlencode }}" aria-current="true">{{ f.ano }} ✕</a>{% endif %}
+  </div>
+
+  {% if c.obras %}
+  <div class="grade">
+    {% for o in c.obras %}
+    <a class="obra" href="/catalogo/{{ o.id }}">
+      <div class="capa tipo-{{ o.tipo }}">
+        <span class="ic" aria-hidden="true">{{ icones.get(o.tipo, '🎞️') }}</span>
+        {% if o.ano %}<span class="ano">{{ o.ano }}</span>{% endif %}
+        <span class="tp">{{ o.tipo_rotulo or 'Sem tipo' }}</span>
+      </div>
+      <div class="corpo">
+        <h3>{{ o.titulo }}</h3>
+        {% if o.direcao %}<div class="dir">{{ o.direcao }}</div>{% endif %}
+        <div class="nums">
+          {% if o.duracao %}<span>⏱ {{ o.duracao }}</span>{% endif %}
+          <span>{{ humano(o.bytes) or '—' }}</span>
+          <span>{{ o.versoes_m|length }} {{ 'versão' if o.versoes_m|length == 1 else 'versões' }}</span>
+        </div>
+        <div class="vers">{% for v in o.versoes_m %}<span title="{{ v.disco }}: {{ v.pasta }}">{{ v.rotulo }} · {{ v.disco }}</span>{% endfor %}</div>
+        <div class="pe">
+          <span class="selo {{ o.situacao }}" title="{{ o.protegido_pct }}% do volume existe também em outro HD">{{ situacoes[o.situacao] }}</span>
+          <span class="medidor" title="Ficha: falta {{ o.ficha.faltam|join(', ') or 'nada' }}">ficha <span class="m"><span style="width:{{ o.ficha.pct }}%"></span></span>{{ o.ficha.feitos }}/{{ o.ficha.total }}</span>
+        </div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="card vazio muted">Nenhuma obra com esses filtros. <a href="/catalogo">Ver todas</a></div>
+  {% endif %}
+  {% endif %}
+{% endblock %}
