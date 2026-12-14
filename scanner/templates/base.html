@@ -53,6 +53,10 @@
     .flow a.ativo{ background:rgba(110,169,214,.16); color:#fff; border-left-color:var(--accent);
                    font-weight:600; }
     .flow a.trava{ opacity:.45; pointer-events:none; }
+    .nova-versao{ display:block; margin:.5rem .9rem; padding:.55rem .7rem; border-radius:9px; text-decoration:none;
+                  background:rgba(110,231,160,.14); color:#8be8ad; font-size:.8rem; font-weight:700; }
+    .nova-versao span{ display:block; font-weight:400; color:var(--sidebar-ink); font-size:.74rem; }
+    .nova-versao.baixando{ background:rgba(110,169,214,.14); color:#a8ccea; }
     .side .rodape{ padding:.7rem 1.2rem; border-top:1px solid rgba(255,255,255,.08);
                    font-size:.76rem; color:var(--sidebar-mut); }
     .side .rodape a{ color:var(--sidebar-mut); }
@@ -162,7 +166,15 @@
       <a href="/passo/execucao" class="{{ 'ativo' if ativo=='execucao' }}{{ trava }}"><span class="ic">🧯</span> Executar limpeza</a>
       <div class="grupo">Configuração</div>
       <a href="/config" class="{{ 'ativo' if ativo=='config' }}"><span class="ic">🔌</span> Banco de dados</a>
+      <a href="/atualizacao" class="{{ 'ativo' if ativo=='atualizacao' }}"><span class="ic">⬆️</span> Atualizações</a>
     </nav>
+    {% if atualizacao and atualizacao.situacao == 'pronta' %}
+    <a class="nova-versao" href="/atualizacao">Versão {{ atualizacao.versao_nova }} pronta
+      <span>entra quando o programa abrir de novo — ou atualize agora</span></a>
+    {% elif atualizacao and atualizacao.situacao == 'baixando' and atualizacao.total %}
+    <a class="nova-versao baixando" href="/atualizacao">Baixando a versão {{ atualizacao.versao_nova }}…
+      <span>{{ (100 * atualizacao.baixado / atualizacao.total)|round|int }}%</span></a>
+    {% endif %}
     <div class="rodape"><a href="/acompanhar">Acompanhar</a> · <a href="/log">log técnico</a>{% if versao %}<br><span title="versão do programa">versão {{ versao }}</span>{% endif %}</div>
   </aside>
   <main>
